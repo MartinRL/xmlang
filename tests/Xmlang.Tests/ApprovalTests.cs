@@ -15,14 +15,14 @@ public class ApprovalTests
 
         personas:
           Owner:
-            role: owner
+            roles: [owner]
           Customer:
-            role: customer
+            roles: [customer]
 
         surfaces:
           Shopfront:
             for: [Customer]
-            during: [open]
+            during: [closed, open]
             compose:
               - v: Storefront
                 self: items.itemId
@@ -40,7 +40,7 @@ public class ApprovalTests
 
         journeys:
           FirstPurchase:
-            for: [Customer]
+            for: [Owner, Customer]
             slices:
               - "🧑 OpenShop"
               - "🛒 BrowseShop"
@@ -68,7 +68,9 @@ public class ApprovalTests
     private const string DirtyXm = """
         personas:
           Clerk:
-            role: cashier
+            roles: [cashier]
+          Leftover:
+            role: owner
 
         surfaces:
           Storefront:

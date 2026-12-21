@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>Xmlang</PackageId>
-    <Description>Reference implementation of xmlang, the Experience Model DSL: parser, Event Model resolution surface, and linter. xmlang records the UX judgments an Event Model deliberately omits (personas, surface composition, salience, journeys, labels, tokens) as data, never as geometry.</Description>
+    <Description>Reference implementation of xmlang, the Experience Model DSL: parser, linter, and the resolver of its Defaults (what a viewer is shown in a position, computed from the Event Model and the Experience Model). xmlang records the UX judgments an Event Model deliberately omits (personas, surface composition, salience, journeys, labels, tokens) as data, never as geometry.</Description>
     <PackageTags>xmlang;emlang;event-modeling;experience-model;ux;dsl;linter;yaml</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

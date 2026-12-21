@@ -1,0 +1,141 @@
+﻿persona Kund (roles: 🛒 Buyer)
+  entry: Butik
+  navigation: Butik
+  in every position
+    Butik (written)
+      v Catalog: primary (defaulted: items)
+      c OpenOrder: primary; rendered; taken; to Beställning
+    ✍️ Follow Order (bare form)
+      c FollowOrder: primary; rendered; per instance; by phase: open to Beställning, paid to Beställning, held to Parkerad
+    👀 History (default)
+      v Order history: primary (defaulted: orderIds)
+  Order.open: on Beställning
+    Beställning (written, bound)
+      v Order card: primary item (defaulted: note); on-demand orderId
+      c PayOrder: primary, confirm; rendered; taken, ask the decider about CardDeclined; to Butik
+      c AddNote: secondary; rendered; taken; stay
+  Order.paid: on Beställning
+    after ✍️ Follow Order (her role's: it moves her when she sends it, not when a peer does): Beställning
+    after ✍️ Open Order (her role's: it moves her when she sends it, not when a peer does): Beställning
+    after ✍️ Pay (her role's: it moves her when she sends it, not when a peer does): Kvitto
+    after ✍️ Add Note (her role's: it moves her when she sends it, not when a peer does): Beställning
+    after ✍️ Release (another role's: it moves her): Beställning
+    Beställning (written, bound)
+      v Order card: primary item (defaulted: note); on-demand orderId
+      c PayOrder: primary, confirm; rendered; refused: OrderAlreadyPaid; to Butik
+      c AddNote: secondary; rendered; taken; stay
+    Kvitto (written, bound)
+      v Receipt: primary (defaulted: orderId, amount)
+  Order.held: on Parkerad
+    Parkerad (written, bound)
+      v Order card: primary (defaulted: orderId, item, note)
+      c ReleaseOrder: primary; withheld; taken; to Beställning
+  Order.shipped: on Skickad
+    Skickad (written, bound)
+      v Shipment: primary (defaulted: orderId, carrier)
+  Stock.present: nothing is bound here
+persona Ägare (roles: ägare)
+  entry: Butik
+  navigation: Butik, Arbetslista
+  in every position
+    Butik (written)
+      v Catalog: primary (defaulted: items)
+      c OpenOrder: primary; withheld; taken; to Hantering
+    Arbetslista (written)
+      v Held orders: primary (defaulted: orderIds)
+      v Catalog: primary (defaulted: items); secondary query
+      c HoldOrder: primary; rendered; per instance; stay
+    👀 History (default)
+      v Order history: primary (defaulted: orderIds)
+  Order.open: on Hantering
+    after ✍️ Follow Order (another role's: it moves her): Hantering
+    after ✍️ Open Order (another role's: it moves her): Hantering
+    after ✍️ Add Note (another role's: it moves her): Hantering
+    after ✍️ Release (her role's: it moves her when she sends it, not when a peer does): Hantering
+    Beställning (written, bound)
+      v Order card: primary item (defaulted: note); on-demand orderId
+      c PayOrder: primary, confirm; withheld; taken, ask the decider about CardDeclined; to Butik
+      c AddNote: secondary; withheld; taken; to Hantering
+    Hantering (written, bound)
+      v Order card: primary (defaulted: orderId, item, note)
+      c HoldOrder: primary; rendered; taken; to Arbetslista
+  Order.paid: on Packning
+    after ✍️ Follow Order (another role's: it moves her): Packning
+    after ✍️ Open Order (another role's: it moves her): Packning
+    after ✍️ Add Note (another role's: it moves her): Packning
+    after ✍️ Release (her role's: it moves her when she sends it, not when a peer does): Packning
+    Beställning (written, bound)
+      v Order card: primary item (defaulted: note); on-demand orderId
+      c PayOrder: primary, confirm; withheld; refused: OrderAlreadyPaid; to Butik
+      c AddNote: secondary; withheld; taken; to Packning
+    Packning (written, bound)
+      v Order card: primary (defaulted: orderId, item, note)
+      v Todo / Unshipped: primary (defaulted: orderIds)
+      c HoldOrder: secondary; rendered; taken; to Arbetslista
+  Order.held: on Parkerad
+    Parkerad (written, bound)
+      v Order card: primary (defaulted: orderId, item, note)
+      c ReleaseOrder: primary; rendered; taken; by phase: open to Hantering, paid to Packning
+  Order.shipped: on Skickad
+    Skickad (written, bound)
+      v Shipment: primary (defaulted: orderId, carrier)
+  Stock.present: on Lager
+    Lager (written, bound)
+      v Stock level: primary (defaulted: itemId, quantity)
+      c Restock: primary; rendered; taken; stay
+persona Gäst (roles: none: an observer)
+  entry: Butik
+  navigation: Butik
+  in every position
+    Butik (written)
+      v Catalog: primary (defaulted: items)
+      c OpenOrder: primary; withheld; taken; to Beställning
+    👀 History (default)
+      v Order history: primary (defaulted: orderIds)
+  Order.open: on Beställning
+    Beställning (written, bound)
+      v Order card: primary item (defaulted: note); on-demand orderId
+      c PayOrder: primary, confirm; withheld; taken, ask the decider about CardDeclined; to Butik
+      c AddNote: secondary; withheld; taken; stay
+  Order.paid: on Beställning
+    Beställning (written, bound)
+      v Order card: primary item (defaulted: note); on-demand orderId
+      c PayOrder: primary, confirm; withheld; refused: OrderAlreadyPaid; to Butik
+      c AddNote: secondary; withheld; taken; stay
+  Order.held: on Parkerad
+    Parkerad (written, bound)
+      v Order card: primary (defaulted: orderId, item, note)
+      c ReleaseOrder: primary; withheld; taken; to Beställning
+  Order.shipped: on Skickad
+    Skickad (written, bound)
+      v Shipment: primary (defaulted: orderId, carrier)
+  Stock.present: nothing is bound here
+viewer without a persona
+  entry: Butik
+  navigation: Butik
+  in every position
+    Butik (written)
+      v Catalog: primary (defaulted: items)
+      c OpenOrder: primary; rendered; taken; to Beställning
+    ✍️ Follow Order (bare form)
+      c FollowOrder: primary; rendered; per instance; by phase: open to Beställning, paid to Beställning, held to Parkerad
+    👀 History (default)
+      v Order history: primary (defaulted: orderIds)
+  Order.open: on ✍️ Follow Order
+    Beställning (written, bound)
+      v Order card: primary item (defaulted: note); on-demand orderId
+      c PayOrder: primary, confirm; withheld; taken, ask the decider about CardDeclined; to Butik
+      c AddNote: secondary; withheld; taken; stay
+  Order.paid: on ✍️ Follow Order
+    Beställning (written, bound)
+      v Order card: primary item (defaulted: note); on-demand orderId
+      c PayOrder: primary, confirm; withheld; refused: OrderAlreadyPaid; to Butik
+      c AddNote: secondary; withheld; taken; stay
+  Order.held: on ✍️ Follow Order
+    Parkerad (written, bound)
+      v Order card: primary (defaulted: orderId, item, note)
+      c ReleaseOrder: primary; rendered; taken; to Beställning
+  Order.shipped: on Skickad
+    Skickad (written, bound)
+      v Shipment: primary (defaulted: orderId, carrier)
+  Stock.present: nothing is bound here

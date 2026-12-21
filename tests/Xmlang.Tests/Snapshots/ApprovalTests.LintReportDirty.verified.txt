@@ -1,15 +1,17 @@
-﻿warning xm-version-missing: document carries no 'xmlang' version key
-warning xm-unknown-role: persona 'Clerk' role 'cashier' matches no initiator role in the Event Model
+﻿error   xm-unknown-key: persona 'Leftover' carries the key 'role'; a persona's roles are a list: write `roles: [...]`
+warning xm-version-missing: document carries no 'xmlang' version key
+warning xm-unknown-role: persona 'Clerk' role 'cashier' matches no actor initiator role in the Event Model
 error   xm-unknown-persona: surface 'Storefront' is for undeclared persona 'Ghost'
 error   xm-dangling-ref: surface 'Storefront': view 'Storefront' has no field 'nope'
 error   xm-self-field-missing: surface 'Storefront': self 'missing' resolves to no field on 'Storefront'
+warning xm-field-untiered: surface 'Storefront': view 'Storefront' writes a primary list and leaves items, total, note in no tier; they join primary
 info    xm-screen-lane-view: view 'Screen / Results' sits in a screen-shaped lane; the Event Model names a surface, not data
 warning xm-surface-shadows-view: surface 'Storefront' shares its name with an Event Model view
 error   xm-unknown-phase: surface 'Checkout' during 'paused' is not a declared phase value
 error   xm-surface-without-view: surface 'Checkout' composes no view
 error   xm-dangling-ref: surface 'Checkout' composes unknown command 'Checkout'
-warning xm-phase-uncovered: phase 'closed' of 'Shop' is claimed by no surface
 warning xm-origin-mismatch: initiator 'customer /Storefront' names surface 'Storefront', which admits no persona with role 'customer'
 error   xm-dangling-ref: journey 'Buy' walks unknown slice 'MissingSlice'
+warning xm-journey-step-unperformable: journey 'Buy' step '🛒 BrowseShop': 'AddItem' is sent by customer, and no persona of the journey (Clerk, Leftover) holds that role
 error   xm-orphan-label: label 'Ghosty' (en) resolves to no element
-8 error(s), 5 warning(s), 1 info
+9 error(s), 6 warning(s), 1 info

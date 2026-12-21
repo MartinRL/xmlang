@@ -1,0 +1,196 @@
+﻿persona Clerk (roles: clerk)
+  entry: SupplierDirectory
+  navigation: SupplierDirectory, SupplierRecordReadOnly, InvoiceWorklist, ClerkHome, PaymentRuns, InvoiceHistory
+  in every position
+    SupplierDirectory (written)
+      v Supplier list: primary suppliers; secondary query, statusFilter
+      c CreateSupplier: primary; withheld; taken; to SupplierRecordReadOnly
+    SupplierRecordReadOnly (written)
+      v Supplier details: primary name, supplierNumber, status, paymentTermsDays, openInvoices; secondary vatNumber, bankAccount; on-demand supplierId, version
+    InvoiceWorklist (written)
+      v Invoice list: primary rows, phaseFilter; secondary supplierFilter, dueBefore, query, totalCount
+      c DraftInvoice: primary; rendered; taken; to InvoiceDraft
+    ClerkHome (written)
+      v Outstanding invoices: primary myRejected, myDrafts, approvedUnscheduled, counts; secondary awaitingApproval, overdue, onHold; self viewerId
+      c DraftInvoice: primary; rendered; taken; to InvoiceDraft
+    PaymentRuns (written)
+      v Payment run log: primary runs; secondary fromDate, toDate
+    InvoiceHistory (written)
+      v Audit trail: primary entries; on-demand invoiceId
+  Supplier.present: nothing is bound here
+  Invoice.draft: on InvoiceDraft
+    InvoiceDraft (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, invoiceDate, dueDate, lines, totalAmount, costCenter, attachmentIds; secondary currency, netAmount, vatAmount, phase; on-demand invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference
+      c EditDraft: primary; rendered; taken, ask the decider about ConcurrentEdit; stay
+      c SubmitInvoice: primary; rendered; taken, ask the decider about SupplierInactive; to InvoiceSubmittedClerk
+      c DiscardDraft: overflow; rendered; taken; to InvoiceWorklist
+  Invoice.submitted: on InvoiceSubmittedClerk
+    InvoiceSubmittedClerk (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, totalAmount, dueDate, phase; secondary lines, costCenter, attachmentIds, invoiceDate; on-demand currency, netAmount, vatAmount, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference
+      c WithdrawSubmission: secondary; rendered; taken; to InvoiceDraft
+  Invoice.onHold: on InvoiceHeldOthers
+    InvoiceHeldOthers (written, bound)
+      v Invoice details: primary holdReason, supplierName, invoiceNumber, totalAmount, phase; secondary lines, dueDate, costCenter; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, rejectionReason, voidReason, paymentDate, bankReference
+  Invoice.approved: on InvoiceApprovedClerk
+    InvoiceApprovedClerk (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, totalAmount, dueDate, phase; secondary lines, costCenter, currency; on-demand netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference
+      c SchedulePayment: primary; rendered; taken; to InvoiceScheduledClerk
+  Invoice.rejected: on InvoiceRejectedClerk
+    InvoiceRejectedClerk (written, bound)
+      v Invoice details: primary rejectionReason, supplierName, invoiceNumber, totalAmount, phase; secondary lines, costCenter, dueDate, attachmentIds; on-demand currency, netAmount, vatAmount, invoiceDate, invoiceId, supplierId, createdBy, version, holdReason, voidReason, paymentDate, bankReference
+      c ReopenInvoice: primary; rendered; taken; to InvoiceDraft
+  Invoice.scheduled: on InvoiceScheduledClerk
+    InvoiceScheduledClerk (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, totalAmount, paymentDate, phase; secondary dueDate, lines, costCenter; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, bankReference
+  Invoice.paid: on InvoicePaidClerk
+    InvoicePaidClerk (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, totalAmount, paymentDate, bankReference, phase; secondary dueDate, lines, costCenter; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason
+      c ReversePayment: overflow; rendered; taken; to InvoiceApprovedClerk
+  Invoice.voided: on InvoiceClosed
+    InvoiceClosed (written, bound)
+      v Invoice details: primary phase, voidReason, supplierName, invoiceNumber, totalAmount; secondary lines, dueDate, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason
+      v Audit trail: primary entries; on-demand invoiceId
+  Invoice.discarded: on InvoiceClosed
+    InvoiceClosed (written, bound)
+      v Invoice details: primary phase, voidReason, supplierName, invoiceNumber, totalAmount; secondary lines, dueDate, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason
+      v Audit trail: primary entries; on-demand invoiceId
+persona Approver (roles: approver)
+  entry: ApproverHome
+  navigation: ApproverHome, InvoiceHistory
+  in every position
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; per instance; stay
+      c ApproveInvoice: secondary; rendered; per instance; stay
+      c RejectInvoice: secondary; rendered; per instance; stay
+    InvoiceHistory (written)
+      v Audit trail: primary entries; on-demand invoiceId
+  Supplier.present: nothing is bound here
+  Invoice.draft: on InvoiceRecordApprover
+    InvoiceRecordApprover (written, bound)
+      v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+  Invoice.submitted: on InvoiceDecision
+    InvoiceDecision (written, bound)
+      v Invoice details: primary supplierName, totalAmount, currency, lines, costCenter, attachmentIds, dueDate; secondary invoiceNumber, invoiceDate, netAmount, vatAmount, createdBy, phase; on-demand invoiceId, supplierId, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference
+      c ApproveInvoice: primary; rendered; taken, ask the decider about CannotApproveOwnInvoice, ExceedsApprovalLimit; to ApproverHome
+      c RejectInvoice: secondary; rendered; taken; to ApproverHome
+  Invoice.onHold: on InvoiceHeldOthers
+    InvoiceHeldOthers (written, bound)
+      v Invoice details: primary holdReason, supplierName, invoiceNumber, totalAmount, phase; secondary lines, dueDate, costCenter; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, rejectionReason, voidReason, paymentDate, bankReference
+  Invoice.approved: on InvoiceApprovedApprover
+    InvoiceApprovedApprover (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, totalAmount, phase, paymentDate; secondary lines, costCenter, dueDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, bankReference
+      c VoidInvoice: overflow; rendered; taken; to InvoiceClosed
+  Invoice.rejected: on InvoiceRecordApprover
+    InvoiceRecordApprover (written, bound)
+      v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+  Invoice.scheduled: on InvoiceApprovedApprover
+    InvoiceApprovedApprover (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, totalAmount, phase, paymentDate; secondary lines, costCenter, dueDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, bankReference
+      c VoidInvoice: overflow; rendered; taken; to InvoiceClosed
+  Invoice.paid: on InvoiceRecordApprover
+    InvoiceRecordApprover (written, bound)
+      v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+  Invoice.voided: on InvoiceClosed
+    InvoiceClosed (written, bound)
+      v Invoice details: primary phase, voidReason, supplierName, invoiceNumber, totalAmount; secondary lines, dueDate, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason
+      v Audit trail: primary entries; on-demand invoiceId
+  Invoice.discarded: on InvoiceClosed
+    InvoiceClosed (written, bound)
+      v Invoice details: primary phase, voidReason, supplierName, invoiceNumber, totalAmount; secondary lines, dueDate, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason
+      v Audit trail: primary entries; on-demand invoiceId
+persona Controller (roles: controller)
+  entry: SupplierDirectory
+  navigation: SupplierDirectory, SupplierRecordReadOnly, InvoiceWorklist, ControllerHome, PaymentRuns, InvoiceHistory
+  in every position
+    SupplierDirectory (written)
+      v Supplier list: primary suppliers; secondary query, statusFilter
+      c CreateSupplier: primary; withheld; taken; to SupplierRecordReadOnly
+    SupplierRecordReadOnly (written)
+      v Supplier details: primary name, supplierNumber, status, paymentTermsDays, openInvoices; secondary vatNumber, bankAccount; on-demand supplierId, version
+    InvoiceWorklist (written)
+      v Invoice list: primary rows, phaseFilter; secondary supplierFilter, dueBefore, query, totalCount
+      c DraftInvoice: primary; withheld; taken; to InvoiceRecordController
+    ControllerHome (written)
+      v Cash position: primary scheduledOutflow, approvedUnscheduledTotal, onHoldTotal; secondary byAccount, paidLast30Days; on-demand asOf
+      v Outstanding invoices: primary overdue, onHold, counts; on-demand myDrafts, myRejected, awaitingApproval, approvedUnscheduled, viewerId
+      v Payment run log: primary runs; on-demand fromDate, toDate
+    PaymentRuns (written)
+      v Payment run log: primary runs; secondary fromDate, toDate
+    InvoiceHistory (written)
+      v Audit trail: primary entries; on-demand invoiceId
+  Supplier.present: nothing is bound here
+  Invoice.draft: on InvoiceRecordController
+    InvoiceRecordController (written, bound)
+      v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+      v Audit trail: primary entries; on-demand invoiceId
+  Invoice.submitted: on InvoiceControllerOpen
+    InvoiceControllerOpen (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, totalAmount, phase, dueDate; secondary lines, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference
+      v Audit trail: primary entries; on-demand invoiceId
+      c HoldInvoice: secondary; rendered; taken; to InvoiceControllerHeld
+  Invoice.onHold: on InvoiceControllerHeld
+    InvoiceControllerHeld (written, bound)
+      v Invoice details: primary holdReason, supplierName, invoiceNumber, totalAmount, phase; secondary lines, dueDate, costCenter; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, rejectionReason, voidReason, paymentDate, bankReference
+      v Audit trail: primary entries; on-demand invoiceId
+      c ReleaseHold: primary; rendered; taken; to InvoiceControllerOpen
+  Invoice.approved: on InvoiceControllerOpen
+    InvoiceControllerOpen (written, bound)
+      v Invoice details: primary supplierName, invoiceNumber, totalAmount, phase, dueDate; secondary lines, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference
+      v Audit trail: primary entries; on-demand invoiceId
+      c HoldInvoice: secondary; rendered; taken; to InvoiceControllerHeld
+  Invoice.rejected: on InvoiceRecordController
+    InvoiceRecordController (written, bound)
+      v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+      v Audit trail: primary entries; on-demand invoiceId
+  Invoice.scheduled: on InvoiceRecordController
+    InvoiceRecordController (written, bound)
+      v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+      v Audit trail: primary entries; on-demand invoiceId
+  Invoice.paid: on InvoiceRecordController
+    InvoiceRecordController (written, bound)
+      v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+      v Audit trail: primary entries; on-demand invoiceId
+  Invoice.voided: on InvoiceClosed
+    InvoiceClosed (written, bound)
+      v Invoice details: primary phase, voidReason, supplierName, invoiceNumber, totalAmount; secondary lines, dueDate, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason
+      v Audit trail: primary entries; on-demand invoiceId
+  Invoice.discarded: on InvoiceClosed
+    InvoiceClosed (written, bound)
+      v Invoice details: primary phase, voidReason, supplierName, invoiceNumber, totalAmount; secondary lines, dueDate, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason
+      v Audit trail: primary entries; on-demand invoiceId
+persona Admin (roles: admin)
+  entry: SupplierDirectory
+  navigation: SupplierDirectory, SupplierRecord
+  in every position
+    SupplierDirectory (written)
+      v Supplier list: primary suppliers; secondary query, statusFilter
+      c CreateSupplier: primary; rendered; taken; to SupplierRecord
+    SupplierRecord (written)
+      v Supplier details: primary name, supplierNumber, status, bankAccount, paymentTermsDays; secondary vatNumber, openInvoices; on-demand supplierId, version
+      c UpdateSupplier: primary; rendered; per instance; stay
+      c DeactivateSupplier: overflow; rendered; per instance; stay
+      c ReactivateSupplier: overflow; rendered; per instance; stay
+  Supplier.present: nothing is bound here
+  Invoice.draft: nothing is bound here
+  Invoice.submitted: nothing is bound here
+  Invoice.onHold: nothing is bound here
+  Invoice.approved: nothing is bound here
+  Invoice.rejected: nothing is bound here
+  Invoice.scheduled: nothing is bound here
+  Invoice.paid: nothing is bound here
+  Invoice.voided: nothing is bound here
+  Invoice.discarded: nothing is bound here
+viewer without a persona
+  entry: none
+  navigation: none
+  Supplier.present: nothing is bound here
+  Invoice.draft: nothing is bound here
+  Invoice.submitted: nothing is bound here
+  Invoice.onHold: nothing is bound here
+  Invoice.approved: nothing is bound here
+  Invoice.rejected: nothing is bound here
+  Invoice.scheduled: nothing is bound here
+  Invoice.paid: nothing is bound here
+  Invoice.voided: nothing is bound here
+  Invoice.discarded: nothing is bound here

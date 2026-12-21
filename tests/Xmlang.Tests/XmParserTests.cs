@@ -25,15 +25,19 @@ public class XmParserTests
     }
 
     [Fact]
-    public void PersonasParseWithAndWithoutRole()
+    public void PersonasParseTheirRolesAndAnObserverHasNone()
     {
         var xm = XmParser.Parse("""
             personas:
+              Host:
+                roles: [host, player]
               Owner:
-                role: owner
+                roles: [owner]
               Guest:
             """);
-        xm.Personas.Should().Equal(new XmPersona("Owner", "owner"), new XmPersona("Guest", null));
+        xm.Personas.Select(p => (p.Name, Roles: string.Join(",", p.Roles)))
+            .Should().Equal(("Host", "host,player"), ("Owner", "owner"), ("Guest", ""));
+        xm.Shape.Should().BeEmpty();
     }
 
     [Fact]

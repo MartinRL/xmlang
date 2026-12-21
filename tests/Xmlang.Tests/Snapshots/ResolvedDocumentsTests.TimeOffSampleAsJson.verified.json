@@ -1,0 +1,1113 @@
+﻿{
+  "viewers": [
+    {
+      "persona": "Requester",
+      "roles": [
+        "requester"
+      ],
+      "entry": "RequestHistory",
+      "navigation": [
+        "RequestHistory"
+      ],
+      "situations": [
+        {
+          "position": "absent",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "position": "Request.pending",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "position": "Request.awaiting_review",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "position": "Request.approved",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "position": "Request.rejected",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "persona": "Manager",
+      "roles": [
+        "manager"
+      ],
+      "entry": "PendingRequests",
+      "navigation": [
+        "PendingRequests",
+        "RequestDetail",
+        "RequestHistory"
+      ],
+      "situations": [
+        {
+          "position": "absent",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "PendingRequests",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": []
+            },
+            {
+              "name": "RequestDetail",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "ApproveRequest",
+                  "prominence": "primary",
+                  "confirm": true,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                },
+                {
+                  "command": "RejectRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": false,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "✍️ Assign Reviewer",
+              "kind": "bareForm",
+              "bound": false,
+              "views": [],
+              "commands": [
+                {
+                  "command": "AssignReviewer",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "position": "Request.pending",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "PendingRequests",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": []
+            },
+            {
+              "name": "RequestDetail",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "ApproveRequest",
+                  "prominence": "primary",
+                  "confirm": true,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                },
+                {
+                  "command": "RejectRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": false,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "✍️ Assign Reviewer",
+              "kind": "bareForm",
+              "bound": false,
+              "views": [],
+              "commands": [
+                {
+                  "command": "AssignReviewer",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "position": "Request.awaiting_review",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "PendingRequests",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": []
+            },
+            {
+              "name": "RequestDetail",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "ApproveRequest",
+                  "prominence": "primary",
+                  "confirm": true,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                },
+                {
+                  "command": "RejectRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": false,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "✍️ Assign Reviewer",
+              "kind": "bareForm",
+              "bound": false,
+              "views": [],
+              "commands": [
+                {
+                  "command": "AssignReviewer",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "position": "Request.approved",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "PendingRequests",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": []
+            },
+            {
+              "name": "RequestDetail",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "ApproveRequest",
+                  "prominence": "primary",
+                  "confirm": true,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                },
+                {
+                  "command": "RejectRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": false,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "✍️ Assign Reviewer",
+              "kind": "bareForm",
+              "bound": false,
+              "views": [],
+              "commands": [
+                {
+                  "command": "AssignReviewer",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "position": "Request.rejected",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": [
+            {
+              "name": "PendingRequests",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": []
+            },
+            {
+              "name": "RequestDetail",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "employeeId",
+                    "startDate",
+                    "endDate",
+                    "reason"
+                  ],
+                  "secondary": [
+                    "phase",
+                    "createdAt"
+                  ],
+                  "onDemand": [
+                    "requestId",
+                    "managerId",
+                    "rejectionReason",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "ApproveRequest",
+                  "prominence": "primary",
+                  "confirm": true,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                },
+                {
+                  "command": "RejectRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "to",
+                    "surface": "PendingRequests"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "RequestHistory",
+              "kind": "written",
+              "bound": false,
+              "views": [
+                {
+                  "view": "State / Request",
+                  "self": null,
+                  "primary": [
+                    "phase",
+                    "startDate",
+                    "endDate"
+                  ],
+                  "secondary": [
+                    "reason",
+                    "managerId"
+                  ],
+                  "onDemand": [
+                    "rejectionReason",
+                    "createdAt",
+                    "requestId",
+                    "employeeId",
+                    "approvedAt",
+                    "rejectedAt"
+                  ],
+                  "defaulted": []
+                }
+              ],
+              "commands": [
+                {
+                  "command": "SubmitRequest",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": false,
+                  "enablement": {
+                    "kind": "taken",
+                    "stateGuards": []
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "✍️ Assign Reviewer",
+              "kind": "bareForm",
+              "bound": false,
+              "views": [],
+              "commands": [
+                {
+                  "command": "AssignReviewer",
+                  "prominence": "primary",
+                  "confirm": false,
+                  "rendered": true,
+                  "enablement": {
+                    "kind": "perInstance"
+                  },
+                  "destination": {
+                    "kind": "stay"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "persona": null,
+      "roles": [],
+      "entry": null,
+      "navigation": [],
+      "situations": [
+        {
+          "position": "absent",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": []
+        },
+        {
+          "position": "Request.pending",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": []
+        },
+        {
+          "position": "Request.awaiting_review",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": []
+        },
+        {
+          "position": "Request.approved",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": []
+        },
+        {
+          "position": "Request.rejected",
+          "lastSlice": null,
+          "current": null,
+          "surfaces": []
+        }
+      ]
+    }
+  ]
+}

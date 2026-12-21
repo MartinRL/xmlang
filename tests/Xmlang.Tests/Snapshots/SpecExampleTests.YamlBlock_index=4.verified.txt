@@ -19,12 +19,14 @@
             ],
             OnDemand: [
               auditTrail
-            ]
+            ],
+            WritesPrimary: true
           }
         },
         {
           View: {
-            Name: CashPosition
+            Name: CashPosition,
+            WritesPrimary: false
           }
         },
         {
@@ -34,7 +36,8 @@
               payer,
               method
             ],
-            Self: payer.accountId
+            Self: payer.accountId,
+            WritesPrimary: false
           }
         },
         {

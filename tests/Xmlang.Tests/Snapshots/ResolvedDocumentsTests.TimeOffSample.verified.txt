@@ -1,0 +1,37 @@
+﻿persona Requester (roles: requester)
+  entry: RequestHistory
+  navigation: RequestHistory
+  in every position
+    RequestHistory (written)
+      v State / Request: primary phase, startDate, endDate; secondary reason, managerId; on-demand rejectionReason, createdAt, requestId, employeeId, approvedAt, rejectedAt
+      c SubmitRequest: primary; rendered; taken; stay
+  Request.pending: nothing is bound here
+  Request.awaiting_review: nothing is bound here
+  Request.approved: nothing is bound here
+  Request.rejected: nothing is bound here
+persona Manager (roles: manager)
+  entry: PendingRequests
+  navigation: PendingRequests, RequestDetail, RequestHistory
+  in every position
+    PendingRequests (written)
+      v State / Request: primary employeeId, startDate, endDate, reason; secondary phase, createdAt; on-demand requestId, managerId, rejectionReason, approvedAt, rejectedAt
+    RequestDetail (written)
+      v State / Request: primary employeeId, startDate, endDate, reason; secondary phase, createdAt; on-demand requestId, managerId, rejectionReason, approvedAt, rejectedAt
+      c ApproveRequest: primary, confirm; rendered; per instance; to PendingRequests
+      c RejectRequest: primary; rendered; per instance; to PendingRequests
+    RequestHistory (written)
+      v State / Request: primary phase, startDate, endDate; secondary reason, managerId; on-demand rejectionReason, createdAt, requestId, employeeId, approvedAt, rejectedAt
+      c SubmitRequest: primary; withheld; taken; stay
+    ✍️ Assign Reviewer (bare form)
+      c AssignReviewer: primary; rendered; per instance; stay
+  Request.pending: nothing is bound here
+  Request.awaiting_review: nothing is bound here
+  Request.approved: nothing is bound here
+  Request.rejected: nothing is bound here
+viewer without a persona
+  entry: none
+  navigation: none
+  Request.pending: nothing is bound here
+  Request.awaiting_review: nothing is bound here
+  Request.approved: nothing is bound here
+  Request.rejected: nothing is bound here

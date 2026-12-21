@@ -2,11 +2,25 @@
   Personas: [
     {
       Name: Accountant,
-      Role: Accountant
+      Roles: [
+        accountant
+      ]
     },
     {
       Name: Auditor,
-      Role: Accountant
+      Roles: [
+        accountant
+      ]
+    },
+    {
+      Name: Host,
+      Roles: [
+        host,
+        player
+      ]
+    },
+    {
+      Name: Visitor
     }
   ]
 }

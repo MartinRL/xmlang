@@ -1,12 +1,14 @@
 ﻿{
-  Version: 0.2,
+  Version: 0.6,
   Models: [
-    billing.emlang.yaml
+    billing.em.yaml
   ],
   Personas: [
     {
       Name: Accountant,
-      Role: Accountant
+      Roles: [
+        accountant
+      ]
     }
   ],
   Surfaces: [
@@ -16,12 +18,14 @@
       Compose: [
         {
           View: {
-            Name: OutstandingInvoices
+            Name: OutstandingInvoices,
+            WritesPrimary: false
           }
         },
         {
           View: {
-            Name: RecentPayments
+            Name: RecentPayments,
+            WritesPrimary: false
           }
         },
         {

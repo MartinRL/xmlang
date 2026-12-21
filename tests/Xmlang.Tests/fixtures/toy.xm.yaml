@@ -1,0 +1,103 @@
+# The Experience Model of the made-up shop (toy.em.yaml). Every key is here to give one of
+# the rulings D1 to D17 something to rule on; the tests in XmResolverTests name them.
+xmlang: "0.6"
+model: toy.em.yaml
+
+personas:
+  Kund:
+    roles: [🛒 Buyer]        # decoration is allowed and has no reader (D2)
+  Ägare:
+    roles: [ägare]           # the Event Model writes `🧑‍💼 Ägare`: Unicode case (D2)
+  Gäst:                      # no roles: an observer (D3)
+
+surfaces:
+  # No `during`: about no instance. Entry and navigation range over it (D4, D12, D13).
+  Butik:
+    compose:
+      - c: OpenOrder                    # written first, rendered after the view (D10)
+      - v: Catalog                      # `query` is a (@param): unlisted, it is no field (D9)
+
+  Beställning:
+    during: [open, paid]
+    compose:
+      - v: Order card
+        fields:
+          primary: [item]               # `note` is listed nowhere and joins primary (D9)
+          on-demand: [orderId]
+      - c: PayOrder                     # not taken in `paid`: refused there (D8)
+        confirm: true
+        then: Butik                     # a return; the default would show the receipt (D14)
+      - c: AddNote
+        prominence: secondary
+
+  Kvitto:
+    during: { Order: [paid] }           # the map form: a decision model's name, exactly (D5)
+    for: [Kund]
+    compose:
+      - v: Receipt
+
+  Hantering:
+    during: [open]
+    for: [Ägare]
+    compose:
+      - v: Order card
+      - c: HoldOrder
+
+  Packning:
+    during: [paid]
+    for: [Ägare]
+    compose:
+      - v: Order card
+      - v: Todo / Unshipped             # an automation's input, shown because it is composed (D6)
+      - c: HoldOrder
+        prominence: secondary
+
+  Parkerad:
+    during: [held]
+    compose:
+      - v: Order card
+      - c: ReleaseOrder                 # leads to open or paid: a destination per phase (D14)
+
+  Skickad:
+    during: [shipped]
+    compose:
+      - v: Shipment
+
+  Arbetslista:
+    for: [Ägare]
+    compose:
+      - v: Held orders
+      - v: Catalog
+        fields:
+          secondary: [query]            # a listed (@param) prop stays where it is written (D9)
+      - c: HoldOrder                    # about no instance: decided per row (D8)
+
+  Lager:
+    during: [present]                   # a decision model without phases is `present` (D4)
+    for: [Ägare]
+    compose:
+      - v: Stock level
+      - c: Restock
+
+journeys:
+  Köp:
+    for: [Kund]
+    slices: [ "✍️ Open Order", "✍️ Pay", "✍️ Ship" ]
+
+labels:
+  sv:
+    Butik: Butiken
+    PayOrder:
+      $self: Betala
+      $confirm: Betala nu?
+    CardDeclined: Kortet nekades.                # a rejection declared by an `x:` step
+    OrderAlreadyPaid: Ordern är redan betald.    # a rejection declared by naming it in `otherwise:`
+    OrderNotFound: Ordern finns inte.            # a rejection declared by naming it in `absent:`
+    "Order card":
+      item: Vara
+      note:
+        $self: Anteckning
+        $empty: Ingen anteckning
+  en:
+    Butik: The shop
+    PayOrder: Pay

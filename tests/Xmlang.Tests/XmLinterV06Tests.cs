@@ -10,6 +10,11 @@ namespace Xmlang.Tests;
 public class XmLinterV06Tests
 {
     private const string Em = """
+        types:
+          InvoicePhase: draft | open | paid
+          SupplierPhase: open | closed
+          InvoiceLine: { description: string, amount: decimal }
+          PendingInvoice: { invoiceId: Guid, invoiceNumber: string }
         slices:
           ✍️ Draft invoice:
             steps:
@@ -20,7 +25,7 @@ public class XmLinterV06Tests
               - e: Invoice / InvoiceDrafted
                 props: { invoiceId: Guid, supplierId: Guid, createdBy: Guid }
               - v: Invoice details
-                props: { invoiceId: Guid, invoiceNumber: string, lineCount: int, phase: InvoicePhase (draft|open|paid), lines: "InvoiceLine[]" }
+                props: { invoiceId: Guid, invoiceNumber: string, lineCount: int, phase: InvoicePhase, lines: "InvoiceLine[]" }
             tests:
               drafts:
                 given:
@@ -65,9 +70,9 @@ public class XmLinterV06Tests
           👀 Decision models:
             steps:
               - s: Invoice
-                props: { invoiceId: Guid, phase: InvoicePhase (draft|open|paid) }
+                props: { invoiceId: Guid, phase: InvoicePhase }
               - s: Supplier
-                props: { supplierId: Guid, phase: SupplierPhase (open|closed) }
+                props: { supplierId: Guid, phase: SupplierPhase }
         """;
 
     private static readonly EmSpec ParsedEm = EmParser.Parse(Em);
@@ -76,9 +81,9 @@ public class XmLinterV06Tests
         xmlang: "0.6"
         personas:
           Clerk:
-            role: 🧾 Clerk
+            roles: [🧾 Clerk]
           Approver:
-            role: approver
+            roles: [approver]
         """;
 
     private static IReadOnlyList<XmFinding> Lint(string body) =>
@@ -169,13 +174,17 @@ public class XmLinterV06Tests
             .Should().Contain("xm-unknown-phase");
         Rules("surfaces:\n  S:\n    during: { Ghost: [open] }\n    compose: [{ v: Invoice details }]\n")
             .Should().Contain("xm-unknown-phase");
+        // A map key is the model's name, exactly: the swimlane spelling is not read.
+        Rules("surfaces:\n  S:\n    during: { State / Invoice: [open] }\n    compose: [{ v: Invoice details }]\n")
+            .Should().Contain("xm-unknown-phase");
+        // Cells are per decision model: an invoice surface says nothing about suppliers.
         Lint("surfaces:\n  S:\n    during: { Invoice: [draft] }\n    compose: [{ v: Invoice details }]\n")
-            .Where(f => f.Rule == "xm-phase-uncovered").Select(f => f.Message)
-            .Should().BeEquivalentTo(
-                "phase 'open' of 'Invoice' is claimed by no surface",
-                "phase 'paid' of 'Invoice' is claimed by no surface",
-                "phase 'open' of 'Supplier' is claimed by no surface",
-                "phase 'closed' of 'Supplier' is claimed by no surface");
+            .Where(f => f.Rule == "xm-cell-empty").Select(f => f.Message)
+            .Should().Equal(
+                "persona 'Clerk' has no surface in phase 'open' of 'Invoice'; she has one in draft",
+                "persona 'Clerk' has no surface in phase 'paid' of 'Invoice'; she has one in draft",
+                "persona 'Approver' has no surface in phase 'open' of 'Invoice'; she has one in draft",
+                "persona 'Approver' has no surface in phase 'paid' of 'Invoice'; she has one in draft");
     }
 
     [Fact]
@@ -200,12 +209,34 @@ public class XmLinterV06Tests
     }
 
     [Fact]
-    public void A_command_offered_in_a_phase_without_a_success_scenario_is_info()
+    public void Where_a_command_is_taken_is_read_from_the_declaration_never_from_scenarios()
     {
+        // This Event Model declares no `during:` for ApproveInvoice. Until 2026-12-20 the rule
+        // then inferred "not taken in draft" from the absence of a success scenario; an
+        // example cannot say never, and the inference is gone with the retired em rule.
         Rules("surfaces:\n  S:\n    during: { Invoice: [draft] }\n    compose: [{ v: Approval queue }, { c: ApproveInvoice }]\n")
-            .Should().Contain("xm-command-phase-mismatch");
+            .Should().NotContain("xm-command-phase-mismatch");
         Rules("surfaces:\n  S:\n    during: { Invoice: [open] }\n    compose: [{ v: Approval queue }, { c: ApproveInvoice }]\n")
             .Should().NotContain("xm-command-phase-mismatch");
+    }
+
+    [Fact]
+    public void A_declared_during_says_where_a_command_is_taken()
+    {
+        // ApproveInvoice declares `during: paid`, against its own scenarios (that contradiction
+        // is for em lint to report). xm follows the declaration, not the scenarios.
+        var declared = EmParser.Parse(Em.ReplaceLineEndings("\n").Replace(
+            "        props: { invoiceId: Guid }\n      - x: NotSubmitted",
+            "        props: { invoiceId: Guid }\n        during: paid\n        otherwise: NotSubmitted\n      - x: NotSubmitted"));
+        IReadOnlyList<XmFinding> Offered(string phase) => [.. XmLinter.Lint(
+                XmParser.Parse($"{Header}\nsurfaces:\n  S:\n    during: {{ Invoice: [{phase}] }}\n    compose: [{{ v: Approval queue }}, {{ c: ApproveInvoice }}]\n"),
+                declared)
+            .Where(f => f.Rule == "xm-command-phase-mismatch")];
+
+        Offered("paid").Should().BeEmpty();
+        Offered("open").Should().ContainSingle().Which.Should().Be(new XmFinding(
+            "xm-command-phase-mismatch", XmSeverity.Warning,
+            "surface 'S' offers 'ApproveInvoice' during 'open', where the Event Model does not take it (during: paid)"));
     }
 
     [Fact]

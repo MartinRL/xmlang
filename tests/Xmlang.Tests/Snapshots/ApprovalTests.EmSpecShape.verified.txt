@@ -8,14 +8,26 @@
         {
           Name: shopId,
           Annotation: Guid,
+          Type: {
+            Scalar: Guid
+          },
+          Line: 10,
+          Column: 9,
           IsParam: false
         },
         {
           Name: name,
           Annotation: string,
+          Type: {
+            Scalar: String
+          },
+          Line: 11,
+          Column: 9,
           IsParam: false
         }
-      ]
+      ],
+      Line: 8,
+      Column: 7
     },
     {
       Kind: e,
@@ -25,9 +37,16 @@
         {
           Name: shopId,
           Annotation: Guid,
+          Type: {
+            Scalar: Guid
+          },
+          Line: 14,
+          Column: 9,
           IsParam: false
         }
-      ]
+      ],
+      Line: 12,
+      Column: 7
     },
     {
       Kind: s,
@@ -36,15 +55,27 @@
       Fields: [
         {
           Name: phase,
-          Annotation: ShopPhase (closed|open),
+          Annotation: ShopPhase,
+          Type: {
+            Name: ShopPhase
+          },
+          Line: 17,
+          Column: 9,
           IsParam: false
         },
         {
           Name: shopId,
           Annotation: Guid,
+          Type: {
+            Scalar: Guid
+          },
+          Line: 18,
+          Column: 9,
           IsParam: false
         }
-      ]
+      ],
+      Line: 15,
+      Column: 7
     },
     {
       Kind: c,
@@ -54,19 +85,33 @@
         {
           Name: itemId,
           Annotation: Guid,
+          Type: {
+            Scalar: Guid
+          },
+          Line: 23,
+          Column: 9,
           IsParam: false
         },
         {
           Name: quantity,
           Annotation: int,
+          Type: {
+            Scalar: Int
+          },
+          Line: 24,
+          Column: 9,
           IsParam: false
         }
-      ]
+      ],
+      Line: 21,
+      Column: 7
     },
     {
       Kind: x,
       Lane: ,
-      Name: ShopClosed
+      Name: ShopClosed,
+      Line: 25,
+      Column: 7
     },
     {
       Kind: e,
@@ -76,9 +121,16 @@
         {
           Name: itemId,
           Annotation: Guid,
+          Type: {
+            Scalar: Guid
+          },
+          Line: 28,
+          Column: 9,
           IsParam: false
         }
-      ]
+      ],
+      Line: 26,
+      Column: 7
     },
     {
       Kind: v,
@@ -88,19 +140,38 @@
         {
           Name: items,
           Annotation: Item[],
+          Type: {
+            Of: {
+              Name: Item
+            }
+          },
+          Line: 31,
+          Column: 9,
           IsParam: false
         },
         {
           Name: total,
           Annotation: decimal,
+          Type: {
+            Scalar: Decimal
+          },
+          Line: 32,
+          Column: 9,
           IsParam: false
         },
         {
           Name: note,
           Annotation: string,
+          Type: {
+            Scalar: String
+          },
+          Line: 33,
+          Column: 9,
           IsParam: false
         }
-      ]
+      ],
+      Line: 29,
+      Column: 7
     },
     {
       Kind: v,
@@ -110,9 +181,18 @@
         {
           Name: bids,
           Annotation: Bid[],
+          Type: {
+            Of: {
+              Name: Bid
+            }
+          },
+          Line: 36,
+          Column: 9,
           IsParam: false
         }
-      ]
+      ],
+      Line: 34,
+      Column: 7
     },
     {
       Kind: v,
@@ -122,9 +202,16 @@
         {
           Name: summary,
           Annotation: string,
+          Type: {
+            Scalar: String
+          },
+          Line: 39,
+          Column: 9,
           IsParam: false
         }
-      ]
+      ],
+      Line: 37,
+      Column: 7
     }
   ],
   Slices: [
@@ -147,6 +234,7 @@
       Role: owner,
       Origin: Catalog,
       IsAutomation: false,
+      IsTranslator: false,
       NormalizedRole: owner
     },
     {
@@ -154,6 +242,7 @@
       Role: customer,
       Origin: Storefront,
       IsAutomation: false,
+      IsTranslator: false,
       NormalizedRole: customer
     }
   ],
@@ -169,14 +258,26 @@
             {
               Name: shopId,
               Annotation: Guid,
+              Type: {
+                Scalar: Guid
+              },
+              Line: 10,
+              Column: 9,
               IsParam: false
             },
             {
               Name: name,
               Annotation: string,
+              Type: {
+                Scalar: String
+              },
+              Line: 11,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 8,
+          Column: 7
         },
         {
           Kind: e,
@@ -186,9 +287,16 @@
             {
               Name: shopId,
               Annotation: Guid,
+              Type: {
+                Scalar: Guid
+              },
+              Line: 14,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 12,
+          Column: 7
         },
         {
           Kind: s,
@@ -197,15 +305,27 @@
           Fields: [
             {
               Name: phase,
-              Annotation: ShopPhase (closed|open),
+              Annotation: ShopPhase,
+              Type: {
+                Name: ShopPhase
+              },
+              Line: 17,
+              Column: 9,
               IsParam: false
             },
             {
               Name: shopId,
               Annotation: Guid,
+              Type: {
+                Scalar: Guid
+              },
+              Line: 18,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 15,
+          Column: 7
         }
       ],
       Commands: [
@@ -217,14 +337,26 @@
             {
               Name: shopId,
               Annotation: Guid,
+              Type: {
+                Scalar: Guid
+              },
+              Line: 10,
+              Column: 9,
               IsParam: false
             },
             {
               Name: name,
               Annotation: string,
+              Type: {
+                Scalar: String
+              },
+              Line: 11,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 8,
+          Column: 7
         }
       ]
     },
@@ -239,19 +371,33 @@
             {
               Name: itemId,
               Annotation: Guid,
+              Type: {
+                Scalar: Guid
+              },
+              Line: 23,
+              Column: 9,
               IsParam: false
             },
             {
               Name: quantity,
               Annotation: int,
+              Type: {
+                Scalar: Int
+              },
+              Line: 24,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 21,
+          Column: 7
         },
         {
           Kind: x,
           Lane: ,
-          Name: ShopClosed
+          Name: ShopClosed,
+          Line: 25,
+          Column: 7
         },
         {
           Kind: e,
@@ -261,9 +407,16 @@
             {
               Name: itemId,
               Annotation: Guid,
+              Type: {
+                Scalar: Guid
+              },
+              Line: 28,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 26,
+          Column: 7
         },
         {
           Kind: v,
@@ -273,19 +426,38 @@
             {
               Name: items,
               Annotation: Item[],
+              Type: {
+                Of: {
+                  Name: Item
+                }
+              },
+              Line: 31,
+              Column: 9,
               IsParam: false
             },
             {
               Name: total,
               Annotation: decimal,
+              Type: {
+                Scalar: Decimal
+              },
+              Line: 32,
+              Column: 9,
               IsParam: false
             },
             {
               Name: note,
               Annotation: string,
+              Type: {
+                Scalar: String
+              },
+              Line: 33,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 29,
+          Column: 7
         },
         {
           Kind: v,
@@ -295,9 +467,18 @@
             {
               Name: bids,
               Annotation: Bid[],
+              Type: {
+                Of: {
+                  Name: Bid
+                }
+              },
+              Line: 36,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 34,
+          Column: 7
         },
         {
           Kind: v,
@@ -307,9 +488,16 @@
             {
               Name: summary,
               Annotation: string,
+              Type: {
+                Scalar: String
+              },
+              Line: 39,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 37,
+          Column: 7
         }
       ],
       Commands: [
@@ -321,14 +509,26 @@
             {
               Name: itemId,
               Annotation: Guid,
+              Type: {
+                Scalar: Guid
+              },
+              Line: 23,
+              Column: 9,
               IsParam: false
             },
             {
               Name: quantity,
               Annotation: int,
+              Type: {
+                Scalar: Int
+              },
+              Line: 24,
+              Column: 9,
               IsParam: false
             }
-          ]
+          ],
+          Line: 21,
+          Column: 7
         }
       ],
       TerminalView: {
@@ -339,10 +539,105 @@
           {
             Name: summary,
             Annotation: string,
+            Type: {
+              Scalar: String
+            },
+            Line: 39,
+            Column: 9,
             IsParam: false
           }
-        ]
+        ],
+        Line: 37,
+        Column: 7
       }
+    }
+  ],
+  Lifecycles: [
+    {
+      Model: Shop,
+      Positions: [
+        absent,
+        closed,
+        open
+      ]
+    }
+  ],
+  Types: {
+    Enums: [
+      {
+        Name: ShopPhase,
+        Cases: [
+          closed,
+          open
+        ],
+        Line: 2,
+        Column: 3
+      }
+    ],
+    Records: [
+      {
+        Name: Item,
+        Fields: [
+          {
+            Name: itemId,
+            Annotation: Guid,
+            Type: {
+              Scalar: Guid
+            },
+            Line: 3,
+            Column: 11,
+            IsParam: false
+          },
+          {
+            Name: quantity,
+            Annotation: int (1..),
+            Type: {
+              Scalar: Int,
+              Range: {
+                Min: 1.0
+              }
+            },
+            Line: 3,
+            Column: 25,
+            IsParam: false
+          }
+        ],
+        Line: 3,
+        Column: 3
+      },
+      {
+        Name: Bid,
+        Fields: [
+          {
+            Name: playerId,
+            Annotation: Guid,
+            Type: {
+              Scalar: Guid
+            },
+            Line: 4,
+            Column: 10,
+            IsParam: false
+          },
+          {
+            Name: amount,
+            Annotation: decimal,
+            Type: {
+              Scalar: Decimal
+            },
+            Line: 4,
+            Column: 26,
+            IsParam: false
+          }
+        ],
+        Line: 4,
+        Column: 3
+      }
+    ]
+  },
+  Models: [
+    {
+      Name: Shop,
+      PhaseEnum: ShopPhase
     }
   ],
   PhaseValues: [

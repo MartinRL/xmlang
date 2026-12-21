@@ -6,11 +6,15 @@
   Personas: [
     {
       Name: Owner,
-      Role: owner
+      Roles: [
+        owner
+      ]
     },
     {
       Name: Customer,
-      Role: customer
+      Roles: [
+        customer
+      ]
     }
   ],
   Surfaces: [
@@ -21,6 +25,7 @@
       ],
       During: {
         Bare: [
+          closed,
           open
         ]
       },
@@ -35,7 +40,8 @@
             Secondary: [
               note
             ],
-            Self: items.itemId
+            Self: items.itemId,
+            WritesPrimary: true
           }
         },
         {
@@ -55,7 +61,8 @@
       Compose: [
         {
           View: {
-            Name: State / Shop
+            Name: State / Shop,
+            WritesPrimary: false
           }
         },
         {
@@ -71,6 +78,7 @@
     {
       Name: FirstPurchase,
       For: [
+        Owner,
         Customer
       ],
       Slices: [
@@ -117,5 +125,9 @@
       Path: color.brand,
       Value: #0B5FFF
     }
+  ],
+  Locales: [
+    sv,
+    en
   ]
 }

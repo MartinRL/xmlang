@@ -19,9 +19,9 @@ public class XmLinterTests
             model: shop-event-model.yaml
             personas:
               Owner:
-                role: owner
+                roles: [owner]
               Customer:
-                role: customer
+                roles: [customer]
             surfaces:
               Dashboard:
                 during: [open]
@@ -38,6 +38,11 @@ public class XmLinterTests
                 compose:
                   - v: State / Shop
                   - c: OpenShop
+              ShutDoor:
+                during: [closed]
+                for: [Customer]
+                compose:
+                  - v: Storefront
             journeys:
               FirstSale:
                 for: [Customer]
@@ -62,15 +67,16 @@ public class XmLinterTests
     }
 
     [Fact]
-    public void PersonaRoleMatchingNoSwimlaneWarns()
+    public void PersonaRoleMatchingNoActorRoleWarnsOncePerRole()
     {
         Lint("""
             xmlang: "0.2"
             personas:
               Ghost:
-                role: ghost
-            """).Should().ContainSingle(f =>
-            f.Rule == "xm-unknown-role" && f.Severity == XmSeverity.Warning);
+                roles: [ghost, owner, spectre]
+            """).Where(f => f.Rule == "xm-unknown-role").Should().HaveCount(2)
+            .And.OnlyContain(f => f.Severity == XmSeverity.Warning)
+            .And.Contain(f => f.Message.Contains("'ghost'")).And.Contain(f => f.Message.Contains("'spectre'"));
     }
 
     [Fact]
@@ -109,7 +115,7 @@ public class XmLinterTests
                 during: [banana, open, closed]
                 compose:
                   - v: Storefront
-            """).Should().Contain("xm-unknown-phase").And.NotContain("xm-phase-uncovered");
+            """).Should().Contain("xm-unknown-phase");
     }
 
     [Fact]
@@ -239,21 +245,27 @@ public class XmLinterTests
     }
 
     [Fact]
-    public void UnclaimedPhaseWarnsOnlyWhenEverySurfaceIsPhased()
+    public void APersonaWithASurfaceInOnePhaseAndNoneInAnotherHasAnEmptyCell()
     {
-        Rules("""
+        // No personas are written: the implicit ones (owner, customer) are held to the rule.
+        Lint("""
             xmlang: "0.2"
             surfaces:
               Dashboard:
                 during: [open]
                 compose:
                   - v: Storefront
-            """).Should().Contain("xm-phase-uncovered");
+            """).Where(f => f.Rule == "xm-cell-empty").Select(f => (f.Severity, f.Message)).Should().Equal(
+            (XmSeverity.Warning, "persona 'owner' has no surface in phase 'closed' of 'Shop'; she has one in open"),
+            (XmSeverity.Warning, "persona 'customer' has no surface in phase 'closed' of 'Shop'; she has one in open"));
     }
 
     [Fact]
-    public void ADuringLessSurfaceCoversEveryPhase()
+    public void ADuringLessSurfaceIsAboutNoInstanceAndCoversNoPhase()
     {
+        // `xm-phase-uncovered` returned early on a document like this one ("a during-less
+        // surface is active in every phase, so everything is covered"), which is every real
+        // document: it never fired. A surface about no instance fills no cell.
         Rules("""
             xmlang: "0.2"
             surfaces:
@@ -264,13 +276,29 @@ public class XmLinterTests
               Everywhere:
                 compose:
                   - v: State / Shop
-            """).Should().NotContain("xm-phase-uncovered");
+            """).Should().Contain("xm-cell-empty").And.NotContain("xm-phase-uncovered");
     }
 
     [Fact]
-    public void ZeroSurfacesSkipsPhaseCoverage()
+    public void ADocumentWithoutABoundSurfaceHasNoEmptyCell()
     {
-        Rules("""xmlang: "0.2" """).Should().NotContain("xm-phase-uncovered");
+        Rules("""xmlang: "0.2" """).Should().NotContain("xm-cell-empty");
+        Rules("""
+            xmlang: "0.2"
+            surfaces:
+              Everywhere:
+                compose:
+                  - v: State / Shop
+            """).Should().NotContain("xm-cell-empty");
+        // Every persona has a surface in every phase: silent.
+        Rules("""
+            xmlang: "0.2"
+            surfaces:
+              Dashboard:
+                during: [open, closed]
+                compose:
+                  - v: Storefront
+            """).Should().NotContain("xm-cell-empty");
     }
 
     [Fact]

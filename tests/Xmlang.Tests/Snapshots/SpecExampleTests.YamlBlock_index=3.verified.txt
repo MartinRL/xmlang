@@ -10,7 +10,8 @@
       Compose: [
         {
           View: {
-            Name: CurrentLot
+            Name: CurrentLot,
+            WritesPrimary: false
           }
         },
         {
@@ -34,7 +35,8 @@
       Compose: [
         {
           View: {
-            Name: LobbyRoster
+            Name: LobbyRoster,
+            WritesPrimary: false
           }
         },
         {
@@ -57,7 +59,24 @@
       Compose: [
         {
           View: {
-            Name: Scoreboard
+            Name: Scoreboard,
+            WritesPrimary: false
+          }
+        }
+      ]
+    },
+    {
+      Name: SupplierRecord,
+      During: {
+        Bare: [
+          present
+        ]
+      },
+      Compose: [
+        {
+          View: {
+            Name: SupplierDetails,
+            WritesPrimary: false
           }
         }
       ]

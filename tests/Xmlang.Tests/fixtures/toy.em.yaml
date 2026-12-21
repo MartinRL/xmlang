@@ -1,0 +1,301 @@
+# A made-up shop: the Event Model of the pair the resolver's tests stand on (one test per
+# ruling D1 to D17, and the two halves of the conformance statement). The idea and the names
+# come from the toy pair of the Lean spike (kvissig.se, prototypes/lean/s4-xm-interp/fixtures);
+# this one is written in the dialect of 2026-12-20: typed props and a declared lifecycle.
+#
+# Two decision models. An order has phases:
+#
+#   absent --OpenOrder--> open --PayOrder--> paid --ShipOrder (an automation)--> shipped
+#                           \                 /
+#                            --HoldOrder--> held --ReleaseOrder--> open | paid
+#
+# A stock record has none (its positions are `absent` and `present`).
+#
+# Three kinds of initiator exist in the dialect; this document has two actor roles (Buyer,
+# and Ägare: the shop's owner, whose capital is no ASCII letter) and one automation.
+#
+# `em lint` reports only `em-view-prop-untraced` on it: the views carry no projection tests,
+# which nothing here reads.
+
+types:
+  OrderPhase: open | paid | held | shipped
+  Item: { itemId: Guid, name: string }
+
+slices:
+
+  👀 Shop:
+    - v: Catalog
+      props:
+        items: Item[]
+        query: string (@param)
+
+  # Written before Open Order on purpose: the entry rule must prefer a command that is taken
+  # in `absent` to the first command in document order.
+  ✍️ Follow Order:
+    steps:
+      - a: 🛒 Buyer /Link
+      - c: FollowOrder
+        props: { orderCode: string, email: string }
+        during: [open, paid, held]
+        otherwise: OrderAlreadyShipped
+      - e: Order / OrderFollowed
+        props: { orderId: Guid, buyerId: Guid }
+      - v: Order card
+        props: { orderId: Guid, item: string, note: string }
+    tests:
+      an open order is followed:
+        given: [ { s: Order, props: { phase: open } } ]
+        when: [ { c: FollowOrder, props: { orderCode: K7, email: ada } } ]
+        then: [ { e: Order / OrderFollowed } ]
+      a paid order is followed:
+        given: [ { s: Order, props: { phase: paid } } ]
+        when: [ { c: FollowOrder, props: { orderCode: K7, email: ada } } ]
+        then: [ { e: Order / OrderFollowed } ]
+      a held order is followed:
+        given: [ { s: Order, props: { phase: held } } ]
+        when: [ { c: FollowOrder, props: { orderCode: K7, email: ada } } ]
+        then: [ { e: Order / OrderFollowed } ]
+
+  ✍️ Open Order:
+    steps:
+      - a: 🛒 Buyer /Butik
+      - c: OpenOrder
+        props: { item: string }
+        during: absent
+        otherwise: OrderAlreadyOpen
+      - x: OutOfStock
+      - e: Order / OrderOpened
+        props: { orderId: Guid, buyerId: Guid, item: string }
+        enters: open
+      - v: Order card
+    tests:
+      an order is opened:
+        given: [ { s: Order } ]
+        when: [ { c: OpenOrder, props: { item: tea } } ]
+        then: [ { e: Order / OrderOpened, props: { item: tea } } ]
+      what is out of stock cannot be ordered:
+        given: [ { s: Order } ]
+        when: [ { c: OpenOrder, props: { item: unobtainium } } ]
+        then: [ { x: OutOfStock } ]
+
+  ✍️ Pay:
+    steps:
+      - a: 🛒 Buyer /Beställning
+      - c: PayOrder
+        props: { orderId: Guid, buyerId: Guid }
+        during: open
+        otherwise: { paid: OrderAlreadyPaid, held: OrderOnHold, shipped: OrderAlreadyPaid }
+      - x: CardDeclined
+      - e: Order / OrderPaid
+        props: { orderId: Guid, buyerId: Guid }
+        enters: paid
+      - v: Receipt
+        props: { orderId: Guid, amount: decimal }
+    tests:
+      an open order is paid:
+        given: [ { s: Order, props: { phase: open, cardOnFile: true } } ]
+        when: [ { c: PayOrder, props: { orderId: o1, buyerId: b1 } } ]
+        then: [ { e: Order / OrderPaid, props: { orderId: o1, buyerId: b1 } } ]
+      # The same command from another state: a state guard, to be asked of the decider.
+      a declined card pays nothing:
+        given: [ { s: Order, props: { phase: open, cardOnFile: false } } ]
+        when: [ { c: PayOrder, props: { orderId: o1, buyerId: b1 } } ]
+        then: [ { x: CardDeclined } ]
+      an order is paid once:
+        given: [ { s: Order, props: { phase: paid } } ]
+        when: [ { c: PayOrder, props: { orderId: o1, buyerId: b1 } } ]
+        then: [ { x: OrderAlreadyPaid } ]
+
+  ✍️ Add Note:
+    steps:
+      - a: 🛒 Buyer /Beställning
+      - c: AddNote
+        props: { orderId: Guid, buyerId: Guid, note: string }
+        during: [open, paid]
+        otherwise: OrderClosedForNotes
+      - e: Order / NoteAdded
+        props: { orderId: Guid, buyerId: Guid, note: string }
+      - v: Order card
+    tests:
+      a note is added to an open order:
+        given: [ { s: Order, props: { phase: open } } ]
+        when: [ { c: AddNote, props: { orderId: o1, buyerId: b1, note: ring twice } } ]
+        then: [ { e: Order / NoteAdded, props: { note: ring twice } } ]
+      a note is added to a paid order:
+        given: [ { s: Order, props: { phase: paid } } ]
+        when: [ { c: AddNote, props: { orderId: o1, buyerId: b1, note: ring twice } } ]
+        then: [ { e: Order / NoteAdded, props: { note: ring twice } } ]
+
+  ✍️ Hold:
+    steps:
+      - a: 🧑‍💼 Ägare /Hantering
+      - c: HoldOrder
+        props: { orderId: Guid, reason: string }
+        during: [open, paid]
+        otherwise: OrderNotHoldable
+      - e: Order / OrderHeld
+        props: { orderId: Guid, heldBy: Guid, reason: string }
+        enters: held
+      - v: Held orders
+        props: { orderIds: "Guid[]" }
+    tests:
+      an open order is held:
+        given: [ { s: Order, props: { phase: open } } ]
+        when: [ { c: HoldOrder, props: { orderId: o1, reason: fraud check } } ]
+        then: [ { e: Order / OrderHeld, props: { reason: fraud check } } ]
+      a paid order is held:
+        given: [ { s: Order, props: { phase: paid } } ]
+        when: [ { c: HoldOrder, props: { orderId: o1, reason: fraud check } } ]
+        then: [ { e: Order / OrderHeld, props: { reason: fraud check } } ]
+
+  ✍️ Release:
+    steps:
+      - a: 🧑‍💼 Ägare /Parkerad
+      - c: ReleaseOrder
+        props: { orderId: Guid }
+        during: held
+        otherwise: OrderNotHeld
+      - e: Order / OrderReleased
+        props: { orderId: Guid, releasedBy: Guid }
+        enters: [open, paid]            # back to where it was held from; the body picks
+      - v: Order card
+    tests:
+      a held order is released:
+        given: [ { s: Order, props: { phase: held, heldFrom: paid } } ]
+        when: [ { c: ReleaseOrder, props: { orderId: o1 } } ]
+        then: [ { e: Order / OrderReleased } ]
+
+  # An automation: a processor that decides from a view. Its input view is nobody's screen.
+  ✍️ Ship:
+    steps:
+      - e: Order / OrderPaid
+      - v: Todo / Unshipped
+        props: { orderIds: "Guid[]" }
+      - auto: ⚙️ System / Shipping
+      - c: ShipOrder
+        props: { orderId: Guid }
+        during: paid
+        otherwise: OrderNotPaid
+      - e: Order / OrderShipped
+        props: { orderId: Guid, carrier: string }
+        enters: shipped
+      - v: Shipment
+        props: { orderId: Guid, carrier: string }
+    tests:
+      a paid order is shipped:
+        given: [ { s: Order, props: { phase: paid } } ]
+        when: [ { c: ShipOrder, props: { orderId: o1 } } ]
+        then: [ { e: Order / OrderShipped } ]
+
+  # A view no surface of the Experience Model composes: it is owed a default surface.
+  👀 History:
+    - v: Order history
+      props: { orderIds: "Guid[]" }
+
+  ✍️ Restock:
+    steps:
+      - a: 🧑‍💼 Ägare /Lager
+      - c: Restock
+        props: { itemId: Guid, quantity: int (1..) }
+        during: [absent, present]
+      - e: Stock / ItemRestocked
+        props: { itemId: Guid, restockedBy: Guid, quantity: int }
+      - v: Stock level
+        props: { itemId: Guid, quantity: int }
+    tests:
+      an item is stocked for the first time:
+        given: [ { s: Stock } ]
+        when: [ { c: Restock, props: { itemId: i1, quantity: 5 } } ]
+        then: [ { e: Stock / ItemRestocked, props: { itemId: i1, quantity: 5 } } ]
+      an item is restocked:
+        given: [ { s: Stock, props: { itemId: i1, quantity: 2 } } ]
+        when: [ { c: Restock, props: { itemId: i1, quantity: 5 } } ]
+        then: [ { e: Stock / ItemRestocked, props: { itemId: i1, quantity: 5 } } ]
+
+  👀 Decision Model:
+    steps:
+      - s: Order
+        absent: OrderNotFound
+        props:
+          orderId: Guid
+          phase: OrderPhase
+          cardOnFile: bool
+          heldFrom: OrderPhase?
+          note: string?
+      - s: Stock
+        props:
+          itemId: Guid
+          quantity: int
+    tests:
+      an opened order is open:
+        given:
+          - e: Order / OrderOpened
+            props: { orderId: o1, buyerId: b1, item: tea }
+        then:
+          - s: Order
+            props: { orderId: o1, phase: open }
+      a followed order stays where it is:
+        given:
+          - e: Order / OrderOpened
+            props: { orderId: o1, buyerId: b1, item: tea }
+          - e: Order / OrderFollowed
+            props: { orderId: o1, buyerId: b2 }
+        then:
+          - s: Order
+            props: { phase: open }
+      a note is kept on the order:
+        given:
+          - e: Order / OrderOpened
+            props: { orderId: o1, buyerId: b1, item: tea }
+          - e: Order / NoteAdded
+            props: { orderId: o1, buyerId: b1, note: ring twice }
+        then:
+          - s: Order
+            props: { phase: open, note: ring twice }
+      a paid order is paid:
+        given:
+          - e: Order / OrderOpened
+            props: { orderId: o1, buyerId: b1, item: tea }
+          - e: Order / OrderPaid
+            props: { orderId: o1, buyerId: b1 }
+        then:
+          - s: Order
+            props: { phase: paid }
+      a held order remembers where it was held from:
+        given:
+          - e: Order / OrderOpened
+            props: { orderId: o1, buyerId: b1, item: tea }
+          - e: Order / OrderHeld
+            props: { orderId: o1, heldBy: a1, reason: fraud check }
+        then:
+          - s: Order
+            props: { phase: held, heldFrom: open }
+      a released order is back where it was held from:
+        given:
+          - e: Order / OrderOpened
+            props: { orderId: o1, buyerId: b1, item: tea }
+          - e: Order / OrderHeld
+            props: { orderId: o1, heldBy: a1, reason: fraud check }
+          - e: Order / OrderReleased
+            props: { orderId: o1, releasedBy: a1 }
+        then:
+          - s: Order
+            props: { phase: open }
+      a shipped order is shipped:
+        given:
+          - e: Order / OrderOpened
+            props: { orderId: o1, buyerId: b1, item: tea }
+          - e: Order / OrderPaid
+            props: { orderId: o1, buyerId: b1 }
+          - e: Order / OrderShipped
+            props: { orderId: o1, carrier: post }
+        then:
+          - s: Order
+            props: { phase: shipped }
+      a restocked item is in stock:
+        given:
+          - e: Stock / ItemRestocked
+            props: { itemId: i1, restockedBy: a1, quantity: 5 }
+        then:
+          - s: Stock
+            props: { itemId: i1, quantity: 5 }

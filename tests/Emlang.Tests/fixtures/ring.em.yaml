@@ -1,0 +1,46 @@
+# The ring: the smallest document `em lint` accepts in which no history can begin.
+#
+# The only decision test gives a Game that already has a prop, so something must have
+# happened before it. The only thing that ever happens is the event that decision writes.
+# Every rule is satisfied one hop at a time: GuessSubmitted is folded by a fold test of Game
+# (em-then-outside-query), Game has a fold test (em-state-without-fold), the folded event
+# carries Game's identity prop (em-fold-untagged-event), the event names its actor
+# (em-actor-identity). The fold test's list [GuessSubmitted] is still not producible.
+slices:
+
+  Submit Guess:
+    steps:
+      - a: Player /Question
+      - c: SubmitGuess
+        props:
+          gameId: Guid
+          playerId: Guid
+      - e: Game / GuessSubmitted
+        props:
+          gameId: Guid
+          playerId: Guid
+    tests:
+      a guess is submitted:
+        given:
+          - s: Game
+            props: { gameId: g1 }
+        when:
+          - c: SubmitGuess
+            props: { gameId: g1, playerId: p1 }
+        then:
+          - e: Game / GuessSubmitted
+            props: { playerId: p1 }
+
+  Decision Model:
+    steps:
+      - s: Game
+        props:
+          gameId: Guid
+    tests:
+      a guess gives a game:
+        given:
+          - e: Game / GuessSubmitted
+            props: { gameId: g1, playerId: p1 }
+        then:
+          - s: Game
+            props: { gameId: g1 }

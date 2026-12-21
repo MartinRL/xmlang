@@ -8,6 +8,7 @@ namespace Emlang.Tests;
 /// The dialect rule set, one smallest-failing document per rule: the three reference rules
 /// (Go linter parity, with the dialect's command-less slice exemption), RFC emlang-0002's
 /// decider rules, RFC emlang-0003/0005's initiator rules and RFC emlang-0004's appendix.
+/// The nine lifecycle rules are in <see cref="LifecycleTests"/>.
 /// </summary>
 public class LintingTests
 {
@@ -15,17 +16,24 @@ public class LintingTests
 
     private static IReadOnlyList<string> Rules(string yaml) => [.. Lint(yaml).Select(i => i.Rule)];
 
-    /// <summary>A complete dialect document: one decider, folds by reference, actor identity, traced view.</summary>
-    private const string Clean = """
+    /// <summary>A complete dialect document: one decider with its lifecycle declared, folds by
+    /// reference, actor identity, traced view, typed props. The raw string takes the line
+    /// endings of this file, so they are normalized: the tests below replace fragments that
+    /// span lines. The root `types:` section stands last, so that the line numbers the
+    /// lifecycle tests pin are those of the slices.</summary>
+    internal static readonly string Clean = """
         slices:
           ✍️ Open lobby:
             steps:
               - a: 🧑‍🏫 host /Quiz catalog
               - c: OpenLobby
                 props: { hostPlayerId: Guid }
+                during: absent
+                otherwise: LobbyAlreadyOpen
               - x: LobbyAlreadyOpen
               - e: Game / LobbyOpened
                 props: { gameId: Guid, hostPlayerId: Guid }
+                enters: lobby
               - v: Roster
                 props: { names: "string[]" }
             tests:
@@ -65,9 +73,11 @@ public class LintingTests
             steps:
               - a: 🧑‍🏫 host /Game lobby
               - c: StartGame
-              - x: GameNotFound
+                during: lobby
+                otherwise: GameAlreadyStarted
               - e: Game / GameStarted
                 props: { gameId: Guid, hostPlayerId: Guid }
+                enters: started
             tests:
               game starts from the lobby:
                 given:
@@ -91,13 +101,14 @@ public class LintingTests
                 when:
                   - c: StartGame
                 then:
-                  - x: GameNotFound
+                  - x: GameAlreadyStarted
           👀 Decision Model:
             steps:
               - s: Game
+                absent: GameNotFound
                 props:
                   gameId: Guid
-                  phase: GamePhase (lobby|started)
+                  phase: GamePhase
             tests:
               an opened lobby:
                 given:
@@ -112,11 +123,13 @@ public class LintingTests
                 then:
                   - s: Game
                     props: { phase: started }
-        """;
+        types:
+          GamePhase: lobby | started
+        """.ReplaceLineEndings("\n");
 
     /// <summary>The GameStarted declaration in <see cref="Clean"/>, anchored by what follows it.</summary>
     private const string GameStartedProps =
-        "        props: { gameId: Guid, hostPlayerId: Guid }\n    tests:\n      game starts";
+        "        props: { gameId: Guid, hostPlayerId: Guid }\n        enters: started\n    tests:\n      game starts";
 
     [Fact]
     public void A_conforming_dialect_document_lints_clean() =>
@@ -185,9 +198,65 @@ public class LintingTests
             "        given:\n          - s: Game\n            props: { phase: lobby }\n        when:\n          - c: StartGame\n",
             "        given:\n          - e: Game / LobbyOpened\n        when:\n          - c: StartGame\n"));
 
-        // The mutation also removes StartGame's lobby scenario, so the coverage warning fires too.
+        // The mutation also removes StartGame's lobby scenario, so em-during-uncovered fires too.
         issues.Should().Contain(i => i.Rule == "em-given-not-one-state" && i.Severity == LintSeverity.Error);
     }
+
+    [Fact]
+    public void A_test_that_gives_a_stray_event_is_still_held_to_the_fold_rules()
+    {
+        // The linter used to stop looking at a decision test after em-given-not-one-state;
+        // the dialect states the fold rules for every decision test.
+        var rules = Rules("""
+            slices:
+              Decide:
+                steps:
+                  - c: Go
+                    during: [absent, present]
+                  - e: Game / Went
+                tests:
+                  goes:
+                    given:
+                      - s: Game
+                        props: { ready: true }
+                      - e: Game / Went
+                    when:
+                      - c: Go
+                    then:
+                      - e: Game / Went
+                  begins:
+                    given:
+                      - s: Game
+                    when:
+                      - c: Go
+                    then:
+                      - e: Game / Went
+            """);
+
+        rules.Should().Equal(
+            "em-given-not-one-state", "em-then-outside-query", "em-state-without-fold", "em-then-outside-query");
+    }
+
+    [Fact]
+    public void Every_state_of_a_test_that_gives_two_is_held_to_the_fold_rules() =>
+        Rules("""
+            slices:
+              Decide:
+                steps:
+                  - c: Go
+                  - e: Game / Went
+                tests:
+                  goes:
+                    given:
+                      - s: Game
+                        props: { ready: true }
+                      - s: Board
+                        props: { open: true }
+                    when:
+                      - c: Go
+                    then:
+                      - e: Game / Went
+            """).Should().Equal("em-given-not-one-state", "em-state-without-fold", "em-state-without-fold");
 
     [Fact]
     public void A_fold_with_an_empty_given_is_an_error() =>
@@ -206,11 +275,13 @@ public class LintingTests
     public void An_emitted_event_no_fold_reads_is_outside_the_query() =>
         Rules(Clean.Replace(
             "          - e: Game / LobbyOpened\n          - e: Game / GameStarted\n        then:\n",
-            "          - e: Game / LobbyOpened\n        then:\n")).Should().Equal("em-then-outside-query");
+            "          - e: Game / LobbyOpened\n        then:\n"))
+            // The shortened fold still pins `started`, which its one event does not enter.
+            .Should().Equal("em-then-outside-query", "em-fold-contradicts-lifecycle");
 
     [Fact]
     public void A_folded_event_must_declare_an_identity_prop_of_the_state() =>
-        Rules(Clean.Replace(GameStartedProps, "        props: { hostPlayerId: Guid }\n    tests:\n      game starts"))
+        Rules(Clean.Replace(GameStartedProps, "        props: { hostPlayerId: Guid }\n        enters: started\n    tests:\n      game starts"))
             .Should().Equal("em-fold-untagged-event");
 
     [Fact]
@@ -220,6 +291,7 @@ public class LintingTests
               Decide:
                 steps:
                   - c: Go
+                    during: [absent, present]
                   - e: Game / Went
                 tests:
                   goes:
@@ -230,7 +302,14 @@ public class LintingTests
                       - c: Go
                     then:
                       - e: Game / Went
-            """).Should().Equal("em-then-outside-query", "em-state-without-fold");
+                  begins:
+                    given:
+                      - s: Game
+                    when:
+                      - c: Go
+                    then:
+                      - e: Game / Went
+            """).Should().Equal("em-then-outside-query", "em-state-without-fold", "em-then-outside-query");
 
     [Fact]
     public void A_given_phase_no_fold_produces_is_an_error() =>
@@ -277,23 +356,17 @@ public class LintingTests
     // --- RFC emlang-0004: appendix ---------------------------------------------------------
 
     [Fact]
-    public void Every_command_needs_a_scenario_in_every_phase()
-    {
-        var issue = Lint(Clean.Replace(
-            "      cannot start twice:\n        given:\n          - s: Game\n            props: { phase: started }\n"
-            + "        when:\n          - c: StartGame\n        then:\n          - x: GameNotFound\n", ""))
-            .Should().ContainSingle().Subject;
-
-        issue.Rule.Should().Be("em-phase-transition-uncovered");
-        issue.Message.Should().Be("state 'Game': command 'StartGame' has no scenario in phase 'started'");
-    }
+    public void The_scenario_per_command_and_phase_rule_is_retired() =>
+        // em-phase-transition-uncovered counted the cells no scenario looks at. The lifecycle
+        // closes them by declaration (LifecycleTests.A_refused_position_needs_no_scenario).
+        Linter.Severities.Keys.Should().NotContain("em-phase-transition-uncovered");
 
     [Fact]
     public void An_event_in_an_actor_slice_carries_exactly_one_actor_prop()
     {
-        Rules(Clean.Replace(GameStartedProps, "        props: { gameId: Guid }\n    tests:\n      game starts"))
+        Rules(Clean.Replace(GameStartedProps, "        props: { gameId: Guid }\n        enters: started\n    tests:\n      game starts"))
             .Should().Equal("em-actor-identity");
-        Rules(Clean.Replace(GameStartedProps, "        props: { gameId: Guid, hostPlayerId: Guid, startedBy: Guid }\n    tests:\n      game starts"))
+        Rules(Clean.Replace(GameStartedProps, "        props: { gameId: Guid, hostPlayerId: Guid, startedBy: Guid }\n        enters: started\n    tests:\n      game starts"))
             .Should().Equal("em-actor-identity");
     }
 
@@ -317,14 +390,14 @@ public class LintingTests
     [InlineData("- c: Go\n        props: { asOf: DateOnly (@param) }", 1)]
     [InlineData("- v: Due\n        props: { asOf: DateOnly (@param) }", 0)]
     [InlineData("- v: Due\n        props: { asOf: DateOnly @param }", 1)]
-    [InlineData("- v: Due\n        props: { mode: Mode (@param) (dry|live) }", 1)]
-    [InlineData("- v: Due\n        props: { mode: Mode (dry|live) (@param) }", 0)]
+    [InlineData("- v: Due\n        props: { limit: int (@param) (1..9) }", 1)]
+    [InlineData("- v: Due\n        props: { limit: int (1..9) (@param) }", 0)]
     public void The_param_note_is_a_last_parenthesized_note_on_a_view(string element, int malformed) =>
         Rules($"slices:\n  S:\n    - e: Run / Ran\n    {element.Replace("\n        ", "\n      ")}\n")
             .Count(r => r == "em-param-note-malformed").Should().Be(malformed);
 
     [Fact]
     public void Ignored_rules_are_dropped() =>
-        Linter.Lint(EmAst.Parse("slices:\n  S:\n    - t: Foo\n    - e: Game / Went\n"), ["em-legacy-trigger"])
+        Linter.Lint(EmAst.Parse("slices:\n  Broken:\n    - e: Game/Opened\n    - c: DoThing\n"), ["command-without-event"])
             .Should().BeEmpty();
 }

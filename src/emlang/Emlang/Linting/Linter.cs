@@ -18,12 +18,14 @@ public sealed record LintIssue(
     string Rule, string Message, int Line, int Column, LintSeverity Severity);
 
 /// <summary>
-/// The dialect's lint rule set: the three reference rules ported from the Go linter
-/// (command-without-event, orphan-rejection, slice-missing-event) plus the decider rules of
-/// RFC emlang-0002, the initiator rules of RFC emlang-0003/0005 and the appendix rules of
-/// RFC emlang-0004. Severities are the dialect column of RFC emlang-0004's index. Every
-/// rule reads one YAML document (an <see cref="EmSubDoc"/>); "document order carries no
-/// meaning" — folds are found by reference, never by position.
+/// The dialect's lint rule set (emlang-dialect.md, "Lint rules"): the three reference rules
+/// ported from the Go linter (command-without-event, orphan-rejection, slice-missing-event),
+/// the decider rules of RFC emlang-0002, the initiator rules of RFC emlang-0003/0005, the
+/// appendix rules of RFC emlang-0004, the seven type rules (<see cref="TypeAnalysis"/>), the
+/// nine lifecycle rules (<see cref="LifecycleAnalysis"/>) and the five invariant rules
+/// (<see cref="InvariantAnalysis"/>). Every rule reads one YAML document (an
+/// <see cref="EmSubDoc"/>); "document order carries no meaning" — folds are found by
+/// reference, never by position.
 /// </summary>
 public static class Linter
 {
@@ -40,10 +42,30 @@ public static class Linter
         ["em-state-phase-without-fold"] = LintSeverity.Error,
         ["em-given-todo"] = LintSeverity.Warning,
         ["em-initiator-after-command"] = LintSeverity.Warning,
-        ["em-phase-transition-uncovered"] = LintSeverity.Warning,
         ["em-actor-identity"] = LintSeverity.Error,
         ["em-view-prop-untraced"] = LintSeverity.Warning,
         ["em-param-note-malformed"] = LintSeverity.Warning,
+        ["em-lifecycle-missing"] = LintSeverity.Error,
+        ["em-lifecycle-unknown"] = LintSeverity.Error,
+        ["em-lifecycle-model"] = LintSeverity.Error,
+        ["em-scenario-contradicts-lifecycle"] = LintSeverity.Error,
+        ["em-during-uncovered"] = LintSeverity.Error,
+        ["em-fold-contradicts-lifecycle"] = LintSeverity.Error,
+        ["em-fold-unproducible"] = LintSeverity.Error,
+        ["em-phase-unreachable"] = LintSeverity.Error,
+        ["em-phase-no-way-out"] = LintSeverity.Warning,
+        ["em-type-malformed"] = LintSeverity.Error,
+        ["em-type-unknown"] = LintSeverity.Error,
+        ["em-type-default"] = LintSeverity.Error,
+        ["em-type-map-on-wire"] = LintSeverity.Error,
+        ["em-type-unused"] = LintSeverity.Warning,
+        ["em-test-value-type"] = LintSeverity.Error,
+        ["em-test-prop-undeclared"] = LintSeverity.Error,
+        ["em-invariant-malformed"] = LintSeverity.Error,
+        ["em-invariant-type"] = LintSeverity.Error,
+        ["em-invariant-refused"] = LintSeverity.Error,
+        ["em-invariant-only-phase"] = LintSeverity.Warning,
+        ["em-derived-unused"] = LintSeverity.Warning,
     };
 
     public static IReadOnlyList<LintIssue> Lint(
@@ -66,7 +88,7 @@ public static class Linter
         private readonly HashSet<string> ignored;
 
         /// <summary>Props-richest steps occurrence per (kind, name); swimlane is grouping only.</summary>
-        private readonly Dictionary<(EmElementType, string), EmElement> declared = new();
+        private readonly Dictionary<(EmElementType, string), EmNode> declared = new();
         private readonly List<(EmSlice Slice, EmTest Test)> decisions = [];
         private readonly Dictionary<string, List<Fold>> folds = new();
 
@@ -87,11 +109,11 @@ public static class Linter
                 {
                     if (test.When.Count > 0)
                         decisions.Add((slice, test));
-                    else if (IsFold(test))
+                    else if (EmShapes.IsFold(test))
                         Folds(test.Then[0].Name).Add(new Fold(
                             test,
                             new HashSet<string>(test.Given.Select(e => e.Name)),
-                            Scalar(test.Then[0], "phase")));
+                            EmShapes.Scalar(test.Then[0], "phase")));
                 }
             }
         }
@@ -105,7 +127,7 @@ public static class Linter
             foreach (var slice in doc.Slices)
                 foreach (var test in slice.Tests.Where(t => t.When.Count == 0))
                     LintFoldShape(test);
-            LintPhaseTransitions();
+            LintResolved();
             LintViewProps();
         }
 
@@ -171,10 +193,7 @@ public static class Linter
             foreach (var @event in afterCommand)
             {
                 var props = Declared(@event).Props.Select(p => p.Key).ToList();
-                var actorProps = props.Where(p =>
-                    p.EndsWith("By", StringComparison.Ordinal)
-                    || roles.Any(r => p.ToLowerInvariant().StartsWith(r, StringComparison.Ordinal)
-                                      && p.EndsWith("Id", StringComparison.OrdinalIgnoreCase))).ToList();
+                var actorProps = props.Where(p => EmNames.IsActorProp(p, roles)).ToList();
                 if (actorProps.Count == 0)
                     Add("em-actor-identity",
                         $"event '{@event.Name}' in an actor-initiated slice carries no actor prop (<verb>By or <role>Id for {string.Join("|", roles)})", @event);
@@ -187,11 +206,11 @@ public static class Linter
         private static readonly Regex ParamNoteLast = new(@"\(@param\)\s*$", RegexOptions.Compiled);
 
         /// <summary>RFC 0004 `(@param)`: the note marks a projection argument, last note, views in steps only.</summary>
-        private void LintParamNotes(EmElement element, bool inTest)
+        private void LintParamNotes(EmNode element, bool inTest)
         {
             foreach (var prop in element.Props)
             {
-                if (prop.Value is not string value || value.IndexOf("@param", StringComparison.Ordinal) < 0)
+                if (prop.Text is not { } value || value.IndexOf("@param", StringComparison.Ordinal) < 0)
                     continue;
                 if (inTest)
                     Add("em-param-note-malformed", $"prop '{prop.Key}': (@param) is a steps note; test props are fixture values", element);
@@ -221,25 +240,30 @@ public static class Linter
                 Add("em-given-todo",
                     $"test \"{test.Name}\" gives a view and no state; add the state of the decision model the command validates against", views[0]);
 
-            if (states.Count != 1 || events.Count > 0)
-                return;
+            // The fold rules hold for every decision test, also one that already broke
+            // em-given-not-one-state: a stray event or a second state in the given does not
+            // excuse the states it gives. The query is asked of "the given state", so it needs
+            // exactly one.
+            if (states.Count == 1)
+            {
+                var query = new HashSet<string>(Folds(states[0].Name).SelectMany(f => f.EventTypes));
+                foreach (var @event in test.Then.Where(e => e.Type == EmElementType.Event))
+                    if (!query.Contains(@event.Name))
+                        Add("em-then-outside-query",
+                            $"event '{@event.Name}' is emitted by a decision on '{states[0].Name}' but folded by no fold test of '{states[0].Name}'; the append condition cannot cover it", @event);
+            }
 
-            var state = states[0];
-            var stateFolds = folds.TryGetValue(state.Name, out var list) ? list : [];
-            var query = new HashSet<string>(stateFolds.SelectMany(f => f.EventTypes));
+            foreach (var state in states)
+            {
+                var stateFolds = Folds(state.Name);
+                if (state.Props.Count > 0 && stateFolds.Count == 0)
+                    Add("em-state-without-fold",
+                        $"state '{state.Name}' is given with props but is the then: of no fold test", state);
 
-            foreach (var @event in test.Then.Where(e => e.Type == EmElementType.Event))
-                if (!query.Contains(@event.Name))
-                    Add("em-then-outside-query",
-                        $"event '{@event.Name}' is emitted by a decision on '{state.Name}' but folded by no fold test of '{state.Name}'; the append condition cannot cover it", @event);
-
-            if (state.Props.Count > 0 && stateFolds.Count == 0)
-                Add("em-state-without-fold",
-                    $"state '{state.Name}' is given with props but is the then: of no fold test", state);
-
-            if (Scalar(state, "phase") is { } phase && stateFolds.Count > 0 && stateFolds.All(f => f.Phase != phase))
-                Add("em-state-phase-without-fold",
-                    $"state '{state.Name}' is given in phase '{phase}', which no fold test produces", state);
+                if (EmShapes.Scalar(state, "phase") is { } phase && stateFolds.Count > 0 && stateFolds.All(f => f.Phase != phase))
+                    Add("em-state-phase-without-fold",
+                        $"state '{state.Name}' is given in phase '{phase}', which no fold test produces", state);
+            }
         }
 
         /// <summary>RFC 0002 §1 `em-fold-shape`: a when-less test that pins a state is a fold and folds events.</summary>
@@ -254,12 +278,12 @@ public static class Linter
                 Add("em-fold-shape", $"fold test \"{test.Name}\" gives a non-event; a fold gives events only", pinned);
             if (test.Then.Count > 1)
                 Add("em-fold-shape", $"fold test \"{test.Name}\" pins {test.Then.Count} elements; a fold pins exactly one state", pinned);
-            else if (IsFold(test))
+            else if (EmShapes.IsFold(test))
                 LintFoldTags(test, pinned);
         }
 
         /// <summary>RFC 0002 §3 `em-fold-untagged-event`: every folded event type declares one of the state's identity props.</summary>
-        private void LintFoldTags(EmTest test, EmElement pinned)
+        private void LintFoldTags(EmTest test, EmNode pinned)
         {
             var identity = new HashSet<string>(Declared(pinned).Props.Select(p => p.Key)
                 .Where(k => k.EndsWith("Id", StringComparison.Ordinal) || k.EndsWith("Ids", StringComparison.Ordinal)));
@@ -269,27 +293,15 @@ public static class Linter
                         $"event '{@event.Name}' is folded into '{pinned.Name}' but declares none of its identity props ({(identity.Count == 0 ? "none declared" : string.Join(", ", identity))})", @event);
         }
 
-        // --- per document (RFC 0004) ---------------------------------------------------
+        // --- per document ---------------------------------------------------------------
 
-        /// <summary>`em-phase-transition-uncovered`: for every command a state's decision tests use and every declared phase, one scenario.</summary>
-        private void LintPhaseTransitions()
+        /// <summary>The rules of what a document declares: its types and the values of its
+        /// tests against them, its lifecycle (`absent:`, `during:`, `otherwise:`, `enters:`) and
+        /// the examples against it, its derived props and its invariants.</summary>
+        private void LintResolved()
         {
-            foreach (var state in declared.Values.Where(e => e.Type == EmElementType.State))
-            {
-                var values = EnumValues(Scalar(state, "phase") ?? "").ToList();
-                if (values.Count == 0)
-                    continue;
-                var scenarios = decisions
-                    .Select(d => d.Test)
-                    .Where(t => t.Given.Count(e => e.Type == EmElementType.State) == 1
-                                && t.Given.Single(e => e.Type == EmElementType.State).Name == state.Name)
-                    .Select(t => (Command: t.When[0].Name, Phase: Scalar(t.Given.Single(e => e.Type == EmElementType.State), "phase")))
-                    .ToList();
-                foreach (var command in scenarios.Select(s => s.Command).Distinct())
-                    foreach (var value in values.Where(v => !scenarios.Any(s => s.Command == command && s.Phase == v)))
-                        Add("em-phase-transition-uncovered",
-                            $"state '{state.Name}': command '{command}' has no scenario in phase '{value}'", state);
-            }
+            foreach (var finding in Resolution.Of(doc).Findings)
+                Add(finding.Rule, finding.Message, finding.Line, finding.Column);
         }
 
         /// <summary>`em-view-prop-untraced`: every declared view prop (bar projection arguments) is asserted by some projection test.</summary>
@@ -298,8 +310,7 @@ public static class Linter
             var asserted = new Dictionary<string, HashSet<string>>();
             foreach (var test in doc.Slices.SelectMany(s => s.Tests))
             {
-                if (test.When.Count > 0 || test.Then.Count != 1 || test.Then[0].Type != EmElementType.View
-                    || test.Given.Count == 0 || test.Given.Any(e => e.Type != EmElementType.Event))
+                if (test.Kind() != EmTestKind.Projection)
                     continue;
                 if (!asserted.TryGetValue(test.Then[0].Name, out var props))
                     asserted[test.Then[0].Name] = props = [];
@@ -309,7 +320,7 @@ public static class Linter
             foreach (var view in declared.Values.Where(e => e.Type == EmElementType.View))
             {
                 var traced = asserted.TryGetValue(view.Name, out var props) ? props : [];
-                foreach (var prop in view.Props.Where(p => !(p.Value is string v && v.IndexOf("(@param)", StringComparison.Ordinal) >= 0)))
+                foreach (var prop in view.Props.Where(p => !(p.Text is { } v && v.IndexOf("(@param)", StringComparison.Ordinal) >= 0)))
                     if (!traced.Contains(prop.Key))
                         Add("em-view-prop-untraced",
                             $"view '{view.Name}' prop '{prop.Key}' is asserted in no projection test", view);
@@ -318,10 +329,6 @@ public static class Linter
 
         // --- helpers ----------------------------------------------------------------------
 
-        private static bool IsFold(EmTest test) =>
-            test.When.Count == 0 && test.Then.Count == 1 && test.Then[0].Type == EmElementType.State
-            && test.Given.Count > 0 && test.Given.All(e => e.Type == EmElementType.Event);
-
         private List<Fold> Folds(string state)
         {
             if (!folds.TryGetValue(state, out var list))
@@ -329,24 +336,10 @@ public static class Linter
             return list;
         }
 
-        private EmElement Declared(EmElement reference) =>
+        private EmNode Declared(EmNode reference) =>
             declared.TryGetValue((reference.Type, reference.Name), out var element) ? element : reference;
 
-        private static string? Scalar(EmElement element, string key) =>
-            element.Props.FirstOrDefault(p => p.Key == key).Value as string;
-
-        /// <summary>emlang's parenthesized-note enum convention: "GamePhase (lobby|started|ended)".</summary>
-        public static IEnumerable<string> EnumValues(string annotation)
-        {
-            var open = annotation.IndexOf('(');
-            var close = open < 0 ? -1 : annotation.IndexOf(')', open + 1);
-            if (open < 0 || close < 0)
-                return [];
-            var note = annotation.Substring(open + 1, close - open - 1);
-            return note.IndexOf('|') >= 0 ? note.Split('|').Select(v => v.Trim()) : [];
-        }
-
-        private static bool IsFollowedByEventOrRejection(IReadOnlyList<EmElement> elements, int index)
+        private static bool IsFollowedByEventOrRejection(IReadOnlyList<EmNode> elements, int index)
         {
             for (var i = index + 1; i < elements.Count; i++)
             {
@@ -362,7 +355,7 @@ public static class Linter
             return false;
         }
 
-        private void Add(string rule, string message, EmElement at) => Add(rule, message, at.Line, at.Column);
+        private void Add(string rule, string message, EmNode at) => Add(rule, message, at.Line, at.Column);
 
         private void Add(string rule, string message, int line, int column)
         {

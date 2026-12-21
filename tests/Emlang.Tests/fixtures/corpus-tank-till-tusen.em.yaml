@@ -1,0 +1,91 @@
+# The state predicates of the corpus, in Tänk Till Tusen's vocabulary: the eleven that hold of
+# all three games (rows 7 to 16 and 19) and rows 44 to 47. Row 46 ("every stored solution
+# replays to a value on its puzzle") is said only through a derived prop written for it:
+# replaying a solution is a function, and a function has a name and one body. See
+# corpus-blindbudet.em.yaml for what this fixture is and is not.
+types:
+  TankPhase: lobby | started | ended
+  Operator: add | sub | mul | div
+  Player: { playerId: Guid, name: string, isHost: bool }
+  ScoreboardEntry: { playerId: Guid, playerName: string, totalScore: int }
+  Step: { leftIndex: int, op: Operator, rightIndex: int }
+  Solution:
+    steps: Step[]
+    answerIndex: int
+  Puzzle:
+    numbers: int[]
+    target: int
+    sampleSolution: Solution
+  PuzzleRound:
+    puzzle: Puzzle
+    startedAt: DateTimeOffset? = none
+    solutions: map<Guid, Solution> = {}
+    sampleSolution: Solution? = none
+    reachedValues: map<Guid, int> = {}
+    roundScores: map<Guid, int> = {}
+    scored: bool = false
+
+slices:
+  Decision Model:
+    steps:
+      - s: Game
+        props:
+          gameId: Guid
+          joinCode: Guid
+          phase: TankPhase
+          hostPlayerId: Guid
+          players: Player[]
+          currentRoundIndex: int = -1
+          rounds: PuzzleRound[]
+          finalScoreboard: ScoreboardEntry[]
+          winnerIds: Guid[]
+        derived:
+          totalScore: Guid -> int
+          solutionReplays: int, Guid -> bool
+        invariants:
+          # --- the eleven that hold of every game ---------------------------------------
+          names in the roster are unique:                                       # row 7
+            holds: all p in players, count(q in players where q.name == p.name) == 1
+          there is exactly one host, and it is the host player:                 # row 8
+            holds:
+              - count(p in players where p.isHost) == 1
+              - all p in players where p.isHost, p.playerId == hostPlayerId
+          player ids are unique:                                                # row 9
+            holds: all p in players, count(q in players where q.playerId == p.playerId) == 1
+          the current round is in the set:                                      # row 10
+            during: started
+            holds: 0 <= currentRoundIndex < count(rounds)
+          every round before the current one is scored:                         # row 11
+            holds: all r at i in rounds where i < currentRoundIndex, r.scored
+          nothing is held for a round after the current one:                    # row 12
+            holds: all r at i in rounds where i > currentRoundIndex, r.solutions is empty
+          whoever holds a solution is a player:                                 # row 13
+            holds: all r in rounds, all (p, _) in r.solutions, any q in players, q.playerId == p
+          a scored round holds a score for every player:                        # row 14
+            holds: all r in rounds where r.scored, all q in players, q.playerId in r.roundScores
+          an ended game has scored every round:                                 # row 15
+            during: ended
+            holds: all r in rounds, r.scored
+          the winners are exactly the players at the best total, and there is one:   # row 16
+            during: ended
+            holds:
+              - count(winnerIds) > 0
+              - all w in winnerIds, any p in players, p.playerId == w
+              - all p in players, (p.playerId in winnerIds) implies
+                (all q in players, totalScore(p.playerId) <= totalScore(q.playerId))
+              - all p in players, (all q in players, totalScore(p.playerId) <= totalScore(q.playerId))
+                implies p.playerId in winnerIds
+          the final scoreboard lists every player once, with their total:      # row 19
+            during: ended
+            holds:
+              - count(finalScoreboard) == count(players)
+              - all p in players, count(e in finalScoreboard where e.playerId == p.playerId and e.totalScore == totalScore(p.playerId)) == 1
+          # --- Tänk Till Tusen's own -----------------------------------------------------
+          a round score is minus ten or within one to a hundred:                # row 44
+            holds: all r in rounds, all (_, v) in r.roundScores, v == -10 or 1 <= v <= 100
+          a player who submitted nothing scores exactly a hundred:              # row 45
+            holds: all r in rounds where r.scored, all (p, v) in r.roundScores where p not in r.solutions, v == 100
+          every stored solution replays to a value on its puzzle:               # row 46
+            holds: all r at i in rounds, all (p, _) in r.solutions, solutionReplays(i, p)
+          every round up to the current one has a start time and no later one has:   # row 47
+            holds: all r at i in rounds, (i <= currentRoundIndex implies r.startedAt is set) and (i > currentRoundIndex implies r.startedAt is none)

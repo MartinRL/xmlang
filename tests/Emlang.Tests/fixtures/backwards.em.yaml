@@ -1,0 +1,71 @@
+# Backwards: a game is opened from nothing, a guess is submitted in a game that is there,
+# and one fold test lists the guess before the opening. `em lint` accepts it: every rule
+# looks at which event types a fold test holds, none at their order.
+slices:
+
+  Open Game:
+    steps:
+      - a: Host /Catalog
+      - c: OpenGame
+        props:
+          hostName: string
+      - e: Game / GameOpened
+        props:
+          gameId: Guid
+          hostId: Guid
+    tests:
+      a game is opened:
+        given:
+          - s: Game
+        when:
+          - c: OpenGame
+            props: { hostName: Martin }
+        then:
+          - e: Game / GameOpened
+            props: { hostId: h1 }
+
+  Submit Guess:
+    steps:
+      - a: Player /Question
+      - c: SubmitGuess
+        props:
+          gameId: Guid
+          playerId: Guid
+      - e: Game / GuessSubmitted
+        props:
+          gameId: Guid
+          playerId: Guid
+    tests:
+      a guess is submitted:
+        given:
+          - s: Game
+            props: { gameId: g1 }
+        when:
+          - c: SubmitGuess
+            props: { gameId: g1, playerId: p1 }
+        then:
+          - e: Game / GuessSubmitted
+            props: { playerId: p1 }
+
+  Decision Model:
+    steps:
+      - s: Game
+        props:
+          gameId: Guid
+    tests:
+      an opened game is a game:
+        given:
+          - e: Game / GameOpened
+            props: { gameId: g1, hostId: h1 }
+        then:
+          - s: Game
+            props: { gameId: g1 }
+      a guess before the opening:
+        given:
+          - e: Game / GuessSubmitted
+            props: { gameId: g1, playerId: p1 }
+          - e: Game / GameOpened
+            props: { gameId: g1, hostId: h1 }
+        then:
+          - s: Game
+            props: { gameId: g1 }

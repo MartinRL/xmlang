@@ -1,0 +1,96 @@
+# The state predicates of the corpus, in Mer eller Mindre's vocabulary: the eleven that hold of
+# all three games (rows 7 to 16 and 19) and rows 35, 37, 38 and 39. Row 36 needs no predicate:
+# it is the range on QuestionRound.roundScores. See corpus-blindbudet.em.yaml for what this
+# fixture is and is not.
+types:
+  GamePhase: lobby | started | ended
+  Direction: mer | mindre
+  Player: { playerId: Guid, name: string, isHost: bool }
+  ScoreboardEntry: { playerId: Guid, playerName: string, totalScore: int }
+  Question:
+    questionText: string
+    itemA: string
+    itemB: string
+    valueA: decimal
+    valueB: decimal
+    unit: string
+    differencePrompt: string
+    source: string? = none
+  QuestionRound:
+    card: Question
+    directions: map<Guid, Direction> = {}
+    correctDirection: Direction? = none
+    directionScores: map<Guid, int> = {}
+    differences: map<Guid, decimal (0..)> = {}
+    correctDifference: byte (0..100)? = none
+    roundScores: map<Guid, int (-10..100)> = {}
+    scored: bool = false
+
+slices:
+  Decision Model:
+    steps:
+      - s: Game
+        props:
+          gameId: Guid
+          joinCode: Guid
+          questionPackId: string
+          phase: GamePhase
+          hostPlayerId: Guid
+          players: Player[]
+          currentQuestionIndex: int = -1
+          questions: QuestionRound[]
+          finalScoreboard: ScoreboardEntry[]
+          winnerIds: Guid[]
+        derived:
+          totalScore: Guid -> int
+        invariants:
+          # --- the eleven that hold of every game ---------------------------------------
+          names in the roster are unique:                                       # row 7
+            holds: all p in players, count(q in players where q.name == p.name) == 1
+          there is exactly one host, and it is the host player:                 # row 8
+            holds:
+              - count(p in players where p.isHost) == 1
+              - all p in players where p.isHost, p.playerId == hostPlayerId
+          player ids are unique:                                                # row 9
+            holds: all p in players, count(q in players where q.playerId == p.playerId) == 1
+          the current question is in the deck:                                  # row 10
+            during: started
+            holds: 0 <= currentQuestionIndex < count(questions)
+          every question before the current one is scored:                      # row 11
+            holds: all q at i in questions where i < currentQuestionIndex, q.scored
+          nothing is held for a question after the current one:                 # row 12
+            holds: all q at i in questions where i > currentQuestionIndex, q.directions is empty and q.differences is empty
+          whoever holds a guess is a player:                                    # row 13
+            holds:
+              - all q in questions, all (g, _) in q.directions, any p in players, p.playerId == g
+              - all q in questions, all (g, _) in q.differences, any p in players, p.playerId == g
+          a scored question holds an entry for every player:                    # row 14
+            holds: all q in questions where q.scored, all p in players,
+              p.playerId in q.directions and p.playerId in q.differences and p.playerId in q.roundScores
+          an ended game has scored every question:                              # row 15
+            during: ended
+            holds: all q in questions, q.scored
+          the winners are exactly the players at the best total, and there is one:   # row 16
+            during: ended
+            holds:
+              - count(winnerIds) > 0
+              - all w in winnerIds, any p in players, p.playerId == w
+              - all p in players, (p.playerId in winnerIds) implies
+                (all q in players, totalScore(p.playerId) <= totalScore(q.playerId))
+              - all p in players, (all q in players, totalScore(p.playerId) <= totalScore(q.playerId))
+                implies p.playerId in winnerIds
+          the final scoreboard lists every player once, with their total:      # row 19
+            during: ended
+            holds:
+              - count(finalScoreboard) == count(players)
+              - all p in players, count(e in finalScoreboard where e.playerId == p.playerId and e.totalScore == totalScore(p.playerId)) == 1
+          # --- Mer eller Mindre's own ----------------------------------------------------
+          a direction bonus is minus ten or nothing:                            # row 35
+            holds: all q in questions, all (_, v) in q.directionScores, v == -10 or v == 0
+          the revealed direction is mer exactly when A is at least B:           # row 37
+            holds: all q in questions, all d in q.correctDirection,
+              (d == mer and q.card.valueA >= q.card.valueB) or (d == mindre and q.card.valueA < q.card.valueB)
+          nobody has guessed a difference before the direction is revealed:     # row 38
+            holds: all q in questions where q.correctDirection is none, q.differences is empty
+          a scored question shows its difference, and no guess is negative:     # row 39
+            holds: all q in questions, (q.scored implies q.correctDifference is set) and (all (_, g) in q.differences, g >= 0)

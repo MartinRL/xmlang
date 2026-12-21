@@ -1,0 +1,106 @@
+# The state predicates of the corpus, in BlindBudet's vocabulary.
+#
+# The corpus is the 67 properties of docs/analysis/examples-to-laws/proposals/types-and-invariants.md
+# (kvissig.se, section 2.1). 34 of them are predicates over the state; this document writes the
+# 19 that belong to BlindBudet: the eleven that hold of all three games (rows 7 to 16 and 19)
+# and rows 23 to 29 and 31. Rows 20 and 21 need no predicate: they are the two ranges on
+# LotRound. Row 30 ("a winner scores more than nothing") is expressible and false by design,
+# so it is not declared.
+#
+# It is a fixture of the predicate language, not a model: it has the types, the state element
+# and the invariants, and no slice that decides anything. The linter holds it to the type and
+# invariant rules (tests/Emlang.Tests/CorpusTests.cs), which is the claim that the language
+# says what it was sized to say.
+types:
+  AuctionPhase: lobby | started | ended
+  Player: { playerId: Guid, name: string, isHost: bool }
+  Lot: { description: string, trueWorth: decimal, unit: string }
+  ScoreboardEntry: { playerId: Guid, playerName: string, totalScore: int }
+  LotRound:
+    lot: Lot
+    bids: map<Guid, decimal (0..)> = {}
+    trueWorth: decimal? = none
+    winnerIds: Guid[] = []
+    pricePaid: decimal? = none
+    profits: map<Guid, int (0..100)> = {}
+    resolved: bool = false
+
+slices:
+  Decision Model:
+    steps:
+      - s: Game
+        props:
+          gameId: Guid
+          joinCode: Guid
+          packId: string
+          phase: AuctionPhase
+          hostPlayerId: Guid
+          players: Player[]
+          currentLotIndex: int = -1
+          lots: LotRound[]
+          finalScoreboard: ScoreboardEntry[]
+          winnerIds: Guid[]
+        derived:
+          totalScore: Guid -> int
+        invariants:
+          # --- the eleven that hold of every game ---------------------------------------
+          names in the roster are unique:                                       # row 7
+            holds: all p in players, count(q in players where q.name == p.name) == 1
+          there is exactly one host, and it is the host player:                 # row 8
+            holds:
+              - count(p in players where p.isHost) == 1
+              - all p in players where p.isHost, p.playerId == hostPlayerId
+          player ids are unique:                                                # row 9
+            holds: all p in players, count(q in players where q.playerId == p.playerId) == 1
+          the current lot is in the deck:                                       # row 10
+            during: started
+            holds: 0 <= currentLotIndex < count(lots)
+          every lot before the current one is resolved:                         # row 11
+            holds: all l at i in lots where i < currentLotIndex, l.resolved
+          nothing is held for a lot after the current one:                      # row 12
+            holds: all l at i in lots where i > currentLotIndex, l.bids is empty
+          every bidder is a player:                                             # row 13
+            holds: all l in lots, all (p, _) in l.bids, any q in players, q.playerId == p
+          a resolved lot holds a bid and a profit for every player:             # row 14
+            holds: all l in lots where l.resolved, all q in players, q.playerId in l.bids and q.playerId in l.profits
+          an ended auction has resolved every lot:                              # row 15
+            during: ended
+            holds: all l in lots, l.resolved
+          the winners are exactly the players at the best total, and there is one:   # row 16
+            during: ended
+            holds:
+              - count(winnerIds) > 0
+              - all w in winnerIds, any p in players, p.playerId == w
+              - all p in players, (p.playerId in winnerIds) implies
+                (all q in players, totalScore(p.playerId) >= totalScore(q.playerId))
+              - all p in players, (all q in players, totalScore(p.playerId) >= totalScore(q.playerId))
+                implies p.playerId in winnerIds
+          the final scoreboard lists every player once, with their total:      # row 19
+            during: ended
+            holds:
+              - count(finalScoreboard) == count(players)
+              - all p in players, count(e in finalScoreboard where e.playerId == p.playerId and e.totalScore == totalScore(p.playerId)) == 1
+          # --- BlindBudet's own ----------------------------------------------------------
+          a player who bid over the worth is not among the winners:             # row 23
+            holds: all l in lots, all (p, b) in l.bids where b > l.lot.trueWorth, p not in l.winnerIds
+          a player who bid over the worth scores nothing:                       # row 24
+            holds: all l in lots where l.resolved, all (p, b) in l.bids where b > l.lot.trueWorth, all (q, v) in l.profits where q == p, v == 0
+          every winner placed the price paid, which is the highest valid bid:   # row 25
+            holds: all l in lots, all price in l.pricePaid,
+              (all w in l.winnerIds, any (p, b) in l.bids, p == w and b == price)
+              and (count(l.winnerIds) > 0 implies price <= l.lot.trueWorth)
+              and (all (_, b) in l.bids where b <= l.lot.trueWorth, b <= price)
+          if every bid is an overbid there is no winner and nothing is paid:    # row 26
+            holds: all l in lots where l.resolved, (all (_, b) in l.bids, b > l.lot.trueWorth) implies
+              (l.winnerIds is empty and all price in l.pricePaid, price == 0)
+          if there is no winner every bid is an overbid:                        # row 27
+            holds: all l in lots where l.resolved, l.winnerIds is empty implies (all (_, b) in l.bids, b > l.lot.trueWorth)
+          a player who bid exactly the worth wins and scores exactly ten:       # row 28
+            holds: all l in lots where l.resolved, all (p, b) in l.bids where b == l.lot.trueWorth,
+              p in l.winnerIds and (all (q, v) in l.profits where q == p, v == 10)
+          a total is never negative:                                            # row 29
+            holds: all p in players, totalScore(p.playerId) >= 0
+          a resolved lot shows its worth, and it is the worth of its card:      # row 31
+            holds: all l in lots, (l.resolved implies l.trueWorth is set)
+              and (not l.resolved implies l.trueWorth is none)
+              and (all w in l.trueWorth, w == l.lot.trueWorth)

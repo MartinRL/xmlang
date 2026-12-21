@@ -1,0 +1,148 @@
+# A made-up quiz: the Event Model of the pair the tests of the viewer without a persona stand
+# on (tests/Xmlang.Tests/ViewerWithoutPersonaTests.cs). It has what the three testbed games
+# have and the toy shop has not: a round that everybody answers, a waiting view that is the
+# terminal view of a PERSON's slice (Answer), and a reveal that an automation sends.
+#
+#   absent --OpenQuiz--> lobby --StartQuiz--> started --EndQuiz (an automation)--> ended
+#                          JoinQuiz             SubmitAnswer, RevealAnswer (an automation)
+#
+# OpenQuiz and JoinQuiz carry no actor identity (their events mint it); SubmitAnswer carries
+# `playerId`. `em lint` reports only `em-view-prop-untraced` on it.
+
+types:
+  QuizPhase: lobby | started | ended
+
+slices:
+
+  ✍️ Open Quiz:
+    steps:
+      - a: 🎤 Host /Catalog
+      - c: OpenQuiz
+        props: { hostName: string }
+        during: absent
+        otherwise: QuizAlreadyOpen
+      - e: Quiz / QuizOpened
+        props: { quizId: Guid, hostPlayerId: Guid }
+        enters: lobby
+      - v: Roster
+        props: { playerIds: "Guid[]" }
+    tests:
+      a quiz is opened:
+        given: [ { s: Quiz } ]
+        when: [ { c: OpenQuiz, props: { hostName: Ada } } ]
+        then: [ { e: Quiz / QuizOpened } ]
+
+  ✍️ Join Quiz:
+    steps:
+      - a: 🙋 Player /Link
+      - c: JoinQuiz
+        props: { joinCode: string, playerName: string }
+        during: lobby
+        otherwise: { started: QuizAlreadyStarted, ended: QuizAlreadyEnded }
+      - e: Quiz / PlayerJoined
+        props: { quizId: Guid, playerId: Guid }
+      - v: Roster
+    tests:
+      a player joins a lobby:
+        given: [ { s: Quiz, props: { phase: lobby } } ]
+        when: [ { c: JoinQuiz, props: { joinCode: K7, playerName: Bo } } ]
+        then: [ { e: Quiz / PlayerJoined } ]
+
+  ✍️ Start Quiz:
+    steps:
+      - a: 🎤 Host /Lobby
+      - c: StartQuiz
+        props: { quizId: Guid }
+        during: lobby
+        otherwise: { started: QuizAlreadyStarted, ended: QuizAlreadyEnded }
+      - e: Quiz / QuizStarted
+        props: { quizId: Guid, hostPlayerId: Guid }
+        enters: started
+      - v: Question
+        props: { text: string }
+    tests:
+      a lobby is started:
+        given: [ { s: Quiz, props: { phase: lobby } } ]
+        when: [ { c: StartQuiz, props: { quizId: q1 } } ]
+        then: [ { e: Quiz / QuizStarted } ]
+
+  # A person's slice whose terminal view tells the one who answered that she has.
+  ✍️ Answer:
+    steps:
+      - a: 🙋 Player /Card
+      - c: SubmitAnswer
+        props: { quizId: Guid, playerId: Guid, answer: string }
+        during: started
+        otherwise: { lobby: QuizNotStarted, ended: QuizAlreadyEnded }
+      - e: Quiz / AnswerSubmitted
+        props: { quizId: Guid, playerId: Guid }
+      - v: Answers in
+        props: { submittedPlayerIds: "Guid[]" }
+    tests:
+      a player answers:
+        given: [ { s: Quiz, props: { phase: started } } ]
+        when: [ { c: SubmitAnswer, props: { quizId: q1, playerId: p1, answer: tea } } ]
+        then: [ { e: Quiz / AnswerSubmitted } ]
+
+  # Nobody in particular causes this one: a processor sends it when every answer is in.
+  ✍️ Reveal:
+    steps:
+      - e: Quiz / AnswerSubmitted
+      - v: Todo / All answers in
+        props: { quizId: Guid }
+      - auto: ⚙️ System / Reveal
+      - c: RevealAnswer
+        props: { quizId: Guid }
+        during: started
+        otherwise: { lobby: QuizNotStarted, ended: QuizAlreadyEnded }
+      - e: Quiz / AnswerRevealed
+        props: { quizId: Guid, answer: string }
+      - v: Round result
+        props: { answer: string }
+    tests:
+      the answer is revealed:
+        given: [ { s: Quiz, props: { phase: started } } ]
+        when: [ { c: RevealAnswer, props: { quizId: q1 } } ]
+        then: [ { e: Quiz / AnswerRevealed } ]
+
+  ✍️ End:
+    steps:
+      - e: Quiz / AnswerRevealed
+      - v: Todo / Last round revealed
+        props: { quizId: Guid }
+      - auto: ⚙️ System / End
+      - c: EndQuiz
+        props: { quizId: Guid }
+        during: started
+        otherwise: { lobby: QuizNotStarted, ended: QuizAlreadyEnded }
+      - e: Quiz / QuizEnded
+        props: { quizId: Guid }
+        enters: ended
+      - v: Standings
+        props: { winnerIds: "Guid[]" }
+    tests:
+      the quiz ends:
+        given: [ { s: Quiz, props: { phase: started } } ]
+        when: [ { c: EndQuiz, props: { quizId: q1 } } ]
+        then: [ { e: Quiz / QuizEnded } ]
+
+  👀 Decision Model:
+    steps:
+      - s: Quiz
+        absent: QuizNotFound
+        props:
+          quizId: Guid
+          phase: QuizPhase
+    tests:
+      an opened quiz is a lobby:
+        given: [ { e: Quiz / QuizOpened } ]
+        then: [ { s: Quiz, props: { phase: lobby } } ]
+      a lobby with a player is a lobby:
+        given: [ { e: Quiz / QuizOpened }, { e: Quiz / PlayerJoined } ]
+        then: [ { s: Quiz, props: { phase: lobby } } ]
+      a started quiz is started:
+        given: [ { e: Quiz / QuizOpened }, { e: Quiz / QuizStarted }, { e: Quiz / AnswerSubmitted }, { e: Quiz / AnswerRevealed } ]
+        then: [ { s: Quiz, props: { phase: started } } ]
+      an ended quiz is ended:
+        given: [ { e: Quiz / QuizOpened }, { e: Quiz / QuizStarted }, { e: Quiz / QuizEnded } ]
+        then: [ { s: Quiz, props: { phase: ended } } ]

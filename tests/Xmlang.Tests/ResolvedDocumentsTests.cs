@@ -42,7 +42,7 @@ public class ResolvedDocumentsTests
         var approver = LobAp.Xm.Personas.Single(p => p.Name == "Approver");
         var decision = XmResolver.Resolve(LobAp.Em, LobAp.Xm, new XmSituation(approver, new XmPosition.In("Invoice", "submitted")));
 
-        decision.Current.Should().Be("InvoiceDecision");
+        decision.Current!.Name.Should().Be("InvoiceDecision");
         var approve = decision.Surfaces.Single(s => s.Name == "InvoiceDecision").Commands.Single(c => c.Command == "ApproveInvoice");
         approve.Destination.Should().Be(new XmDestination.To("ApproverHome"));
         // Two state guards to ask the decider about before the button is drawn.

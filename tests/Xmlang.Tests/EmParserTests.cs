@@ -261,9 +261,9 @@ public class EmParserTests
     {
         var shop = EmParser.Parse(Lifecycle).LifecycleOf("CloseShop")!;
 
-        shop.Answer("CloseShop", "absent").Should().Be("ShopNotFound");
-        shop.Answer("CloseShop", "open").Should().BeNull("the command is taken there");
-        shop.Answer("CloseShop", "closed").Should().Be("ShopNotOpen");
+        shop.Answer("CloseShop", "absent").Should().Be(new EmAnswer.Refused("ShopNotFound"));
+        shop.Answer("CloseShop", "open").Should().Be(new EmAnswer.Taken(), "the command is taken there");
+        shop.Answer("CloseShop", "closed").Should().Be(new EmAnswer.Refused("ShopNotOpen"));
     }
 
     [Fact]
@@ -287,9 +287,9 @@ public class EmParserTests
         shop.Find("OpenShop").Should().BeEquivalentTo(new EmCommandLifecycle(
             "OpenShop", ["absent"], null,
             new Dictionary<string, string> { ["open"] = "ShopAlreadyOpen", ["closed"] = "ShopClosedForGood" }));
-        shop.Answer("OpenShop", "absent").Should().BeNull("the command is taken there");
-        shop.Answer("OpenShop", "open").Should().Be("ShopAlreadyOpen");
-        shop.Answer("OpenShop", "closed").Should().Be("ShopClosedForGood");
+        shop.Answer("OpenShop", "absent").Should().Be(new EmAnswer.Taken(), "the command is taken there");
+        shop.Answer("OpenShop", "open").Should().Be(new EmAnswer.Refused("ShopAlreadyOpen"));
+        shop.Answer("OpenShop", "closed").Should().Be(new EmAnswer.Refused("ShopClosedForGood"));
         // Every rejection the mapping names is declared by naming.
         em.FindRejection("ShopClosedForGood").Should().NotBeNull();
         // And the linter's own reading of the document is the same.

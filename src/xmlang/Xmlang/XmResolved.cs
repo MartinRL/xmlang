@@ -27,18 +27,29 @@ public abstract record XmPosition
 /// <summary>What the resolver is asked about: a viewer (a persona, or null for a viewer the
 /// transformer has no persona for), the position of the instance in view and, for selection
 /// only, the slice whose event last advanced this viewer (null: none known). The last two are
-/// facts of an instance and its history; neither model holds them.</summary>
+/// facts of an instance and its history; neither model holds them. A persona that is taken by
+/// acting in an instance is held at that instance: with no instance in view (a catalog) such
+/// a viewer has none, and the situation is asked with a null viewer.</summary>
 public sealed record XmSituation(XmPersona? Viewer, XmPosition Position, string? LastSlice = null);
 
 /// <summary>What a viewer has in a situation: every surface that applies to her and is active
 /// there (the written ones in document order, then the default ones in Event Model order),
 /// and the one she is on. Names and label keys only: no copy, no geometry.</summary>
 /// <param name="Surfaces">Every surface active for the viewer in the position.</param>
-/// <param name="Current">The surface the selection default picks among the `during`-bound
-/// ones; for a viewer without a persona at an instance, the bare form she is routed to where
-/// one exists. Null when nothing is bound here (then she is on her entry surface or wherever
-/// navigation took her: see <see cref="XmResolver.Entry"/>).</param>
-public sealed record XmResolved(IReadOnlyList<XmResolvedSurface> Surfaces, string? Current);
+/// <param name="Current">The surface she is on, one of <paramref name="Surfaces"/>: the one
+/// the selection default picks among the `during`-bound ones; for a viewer without a persona
+/// at an instance, the form she is routed to where one exists. Null when nothing is bound
+/// here (then she is on her entry surface or wherever navigation took her: see
+/// <see cref="XmResolver.Entry"/>).</param>
+/// <param name="Routed">For a viewer without a persona at an instance: the command of the
+/// form she is routed to (the first command, in Event Model order, that she can send without
+/// an identity and that is taken where the instance is), as <paramref name="Current"/> holds
+/// it, with its enablement and destination. Null for a persona, with no instance in view, and
+/// where no such command exists.</param>
+public sealed record XmResolved(
+    IReadOnlyList<XmResolvedSurface> Surfaces,
+    XmResolvedSurface? Current,
+    XmResolvedCommand? Routed = null);
 
 /// <summary>Written in the Experience Model, or derived from the Event Model by the Defaults:
 /// a default surface holds what a slice still owes, and one with no view is a bare form.</summary>
@@ -104,7 +115,10 @@ public abstract record XmEnablement
     /// <summary>The lifecycle takes it here. A state guard may still refuse it:
     /// <paramref name="StateGuards"/> are the rejections to ask the decider about (decide on
     /// the current state, append nothing) where the command can be formed without the
-    /// viewer's input; the one that answers disables the command with its label.</summary>
+    /// viewer's input; the one that answers disables the command with its label. The list is
+    /// what the scenarios show (a rejection scenario and a success scenario in one position
+    /// with equal `when` props): an empty list says no scenario pair names a guard, not that
+    /// the body has none.</summary>
     public sealed record Taken(IReadOnlyList<string> StateGuards) : XmEnablement;
 
     /// <summary>The lifecycle refuses it here: rendered disabled with the label of
@@ -112,9 +126,11 @@ public abstract record XmEnablement
     /// `em lint` reports).</summary>
     public sealed record Refused(string? Rejection) : XmEnablement;
 
-    /// <summary>The surface is about no instance, or about another decision model than the
-    /// command's: it is decided for the instance the command addresses (a row of a worklist),
-    /// by <see cref="XmResolver.Enablement"/> with that instance's position.</summary>
+    /// <summary>The surface carries no `during` and no instance of the command's decision
+    /// model is in view (a row of a worklist, a form reached from a catalog): it is decided
+    /// for the instance the command addresses, by <see cref="XmResolver.Enablement"/> with
+    /// that instance's position. With an instance of the command's model in view the
+    /// resolver never answers this: the position is known, and the lifecycle answers.</summary>
     public sealed record PerInstance : XmEnablement;
 }
 

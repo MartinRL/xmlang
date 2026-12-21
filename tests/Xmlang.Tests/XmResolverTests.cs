@@ -52,7 +52,7 @@ public class XmResolverTests
             resolved.Surfaces.Should().NotContain(s => s.Kind == XmSurfaceKind.BareForm);
         }
 
-        Toy.Resolve(Toy.Gäst, Toy.Order("open")).Current.Should().Be("Beställning");
+        Toy.Resolve(Toy.Gäst, Toy.Order("open")).Current!.Name.Should().Be("Beställning");
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class XmResolverTests
         // A model without phases is `present`, and a surface may be bound to that. An order's
         // surfaces are not active there: no product of positions is formed.
         var stock = Toy.Resolve(Toy.Ägare, Toy.Stock);
-        stock.Current.Should().Be("Lager");
+        stock.Current!.Name.Should().Be("Lager");
         stock.Surfaces.Where(s => s.Bound).Select(s => s.Name).Should().Equal("Lager");
 
         // `absent` is no position a surface can be bound to: it activates nothing.
@@ -317,27 +317,30 @@ public class XmResolverTests
     public void D15_Selection_within_a_cell_is_by_the_slice_whose_event_last_advanced_the_viewer()
     {
         // One bound surface in the cell: that one.
-        Toy.Resolve(Toy.Kund, Toy.Order("open")).Current.Should().Be("Beställning");
+        Toy.Resolve(Toy.Kund, Toy.Order("open")).Current!.Name.Should().Be("Beställning");
 
         // Two in the buyer's cell in `paid`: the one composing the terminal view of the slice.
-        Toy.Resolve(Toy.Kund, Toy.Order("paid"), "✍️ Pay").Current.Should().Be("Kvitto");
-        Toy.Resolve(Toy.Kund, Toy.Order("paid"), "✍️ Add Note").Current.Should().Be("Beställning");
+        Toy.Resolve(Toy.Kund, Toy.Order("paid"), "✍️ Pay").Current!.Name.Should().Be("Kvitto");
+        Toy.Resolve(Toy.Kund, Toy.Order("paid"), "✍️ Add Note").Current!.Name.Should().Be("Beställning");
         // No event known, or one whose terminal view no surface of the cell composes: a surface
         // rendering her a command that is taken there comes first; then document order.
-        Toy.Resolve(Toy.Kund, Toy.Order("paid")).Current.Should().Be("Beställning");
-        Toy.Resolve(Toy.Kund, Toy.Order("paid"), "✍️ Hold").Current.Should().Be("Beställning");
+        Toy.Resolve(Toy.Kund, Toy.Order("paid")).Current!.Name.Should().Be("Beställning");
+        Toy.Resolve(Toy.Kund, Toy.Order("paid"), "✍️ Hold").Current!.Name.Should().Be("Beställning");
         // The owner's cell in `open` holds `Beställning` first in document order, and it renders
         // her nothing; `Hantering` renders her a command that is taken there.
-        Toy.Resolve(Toy.Ägare, Toy.Order("open")).Current.Should().Be("Hantering");
+        Toy.Resolve(Toy.Ägare, Toy.Order("open")).Current!.Name.Should().Be("Hantering");
 
-        // An event advances the viewer when she was its actor, when its slice has no actor, or
-        // when she holds none of the roles of its actors. A peer's event does not.
+        // An event advances every viewer but a peer: one who holds a role of its slice's actors
+        // and was not its actor.
         XmResolver.Advances(Toy.Em, Toy.Kund, "✍️ Pay", viewerIsActor: true).Should().BeTrue();
         XmResolver.Advances(Toy.Em, Toy.Kund, "✍️ Pay", viewerIsActor: false).Should().BeFalse();
         XmResolver.Advances(Toy.Em, Toy.Ägare, "✍️ Pay", viewerIsActor: false).Should().BeTrue();
         XmResolver.Advances(Toy.Em, Toy.Kund, "✍️ Ship", viewerIsActor: false).Should().BeTrue();
+        // Whoever holds no role is nobody's peer: an observer and a viewer without a persona
+        // are advanced by every event (ViewerWithoutPersonaTests, DecidedGamesTests).
         XmResolver.Advances(Toy.Em, Toy.Gäst, "✍️ Pay", viewerIsActor: false).Should().BeTrue();
         XmResolver.Advances(Toy.Em, null, "✍️ Pay", viewerIsActor: false).Should().BeTrue();
+        XmResolver.Advances(Toy.Em, null, "✍️ Ship", viewerIsActor: false).Should().BeTrue();
 
         // The rule is about capacity, so it is worded by role: a persona who also holds the
         // buyer's role is not moved by another buyer's payment, whatever she is called.
@@ -354,7 +357,7 @@ public class XmResolverTests
         ];
         var last = XmResolver.LastAdvancing(Toy.Em, Toy.Xm, Toy.Kund, Toy.Order("paid"), history);
         last.Should().Be("✍️ Pay");
-        Toy.Resolve(Toy.Kund, Toy.Order("paid"), last).Current.Should().Be("Kvitto");
+        Toy.Resolve(Toy.Kund, Toy.Order("paid"), last).Current!.Name.Should().Be("Kvitto");
 
         // The slice an event belongs to is the one in which it follows a command.
         XmResolver.SliceOf(Toy.Em, "OrderPaid").Should().Be("✍️ Pay");
@@ -375,9 +378,9 @@ public class XmResolverTests
         var open = Toy.Resolve(null, Toy.Order("open"));
         open.Surface("Beställning").Commands.Should().OnlyContain(c => !c.Rendered);
         // At an instance she is routed to the bare form of the first such command taken there.
-        open.Current.Should().Be("✍️ Follow Order");
-        Toy.Resolve(null, Toy.Order("held")).Current.Should().Be("✍️ Follow Order");
-        Toy.Resolve(null, Toy.Order("shipped")).Current.Should().Be("Skickad");
+        open.Current!.Name.Should().Be("✍️ Follow Order");
+        Toy.Resolve(null, Toy.Order("held")).Current!.Name.Should().Be("✍️ Follow Order");
+        Toy.Resolve(null, Toy.Order("shipped")).Current!.Name.Should().Be("Skickad");
 
         // The weakness the ruling names: ReleaseOrder carries no identity either (the server
         // stamps `releasedBy`), and `Parkerad` has no `for:`. A surface without `for:` that

@@ -15,9 +15,11 @@ namespace Xmlang;
 /// only.
 ///
 /// As text, with no position asked for, it is an overview per viewer: her entry surface and
-/// navigation, the surfaces that carry no `during` once (they resolve alike in every
-/// position), and per position the surface she is on and the surfaces bound there. With a
-/// position it is that one situation in full. As JSON it is every situation in full.
+/// navigation, the surfaces that carry no `during` once (as they resolve with no instance in
+/// view), and per position the surface she is on, the surfaces bound there, and again any
+/// surface without `during` that resolves differently with that instance in view (a bare
+/// form whose command the lifecycle takes or refuses there). With a position it is that one
+/// situation in full. As JSON it is every situation in full.
 /// </summary>
 public static class XmReport
 {
@@ -47,38 +49,56 @@ public static class XmReport
             if (position is not null)
             {
                 var resolved = world.Resolve(new XmSituation(viewer, position, lastSlice));
-                text.Append($"  {position}{(lastSlice is null ? "" : $", after {lastSlice}")}: {On(resolved.Current)}\n");
+                text.Append($"  {position}{(lastSlice is null ? "" : $", after {lastSlice}")}: {On(resolved.Current?.Name, resolved.Routed?.Command)}\n");
                 foreach (var surface in resolved.Surfaces)
-                    Surface(text, surface);
+                    text.Append(Render(surface));
                 continue;
             }
 
             text.Append($"  entry: {world.Entry(viewer) ?? "none"}\n");
             text.Append($"  navigation: {Join(XmResolver.Navigation(xm, viewer), "none")}\n");
             var all = world.Surfaces(viewer);
-            var anywhere = all.Where(s => s.Surface.During.IsAll() && XmWorld.Applies(s.Surface, viewer)).ToList();
+            var anywhere = all.Where(s => s.Surface.During.IsAll() && XmWorld.Applies(s.Surface, viewer))
+                .Select(placed => (Placed: placed, Unbound: Render(world.Resolve(placed, all, viewer, new XmPosition.Absent())))).ToList();
             if (anywhere.Count > 0)
                 text.Append("  in every position\n");
-            foreach (var placed in anywhere)
-                Surface(text, world.Resolve(placed, all, viewer, new XmPosition.Absent()));
+            foreach (var (_, unbound) in anywhere)
+                text.Append(unbound);
 
             foreach (var at in XmWorld.PositionsOf(em).OfType<XmPosition.In>())
             {
                 var cell = world.Cell(viewer, at);
-                text.Append($"  {at}: {On(world.Current(viewer, at, null))}\n");
+                text.Append($"  {at}: {On(world.Current(viewer, at, null), world.Routed(viewer, at)?.Commands.First().Name)}\n");
                 // Several surfaces in one cell: which one, after which slice's event.
                 if (cell.Count > 1)
                     foreach (var chain in em.Chains.Where(c => c.TerminalView is { } view && cell.Any(s => world.Composes(s, XmWorld.Key(view)))))
                         text.Append($"    after {chain.Slice} ({Moves(em, viewer, chain.Slice)}): {world.Current(viewer, at, chain.Slice)}\n");
                 foreach (var surface in cell)
-                    Surface(text, world.Resolve(new XmPlaced(surface, XmSurfaceKind.Written), all, viewer, at));
+                    text.Append(Render(world.Resolve(new XmPlaced(surface, XmSurfaceKind.Written), all, viewer, at)));
+                // A surface without `during` is printed once, above, as it is with no instance
+                // in view. With an instance of a command's model in view the command addresses
+                // that instance and the lifecycle answers: the surface is printed again here,
+                // where that makes it differ.
+                foreach (var (placed, unbound) in anywhere)
+                    if (Render(world.Resolve(placed, all, viewer, at)) is var here && here != unbound)
+                        text.Append(here);
             }
         }
 
         return text.ToString();
     }
 
-    private static string On(string? surface) => surface is null ? "nothing is bound here" : $"on {surface}";
+    private static string On(string? surface, string? routed) =>
+        surface is null ? "nothing is bound here"
+        : routed is null ? $"on {surface}"
+        : $"on {surface}, routed there to send {routed}";
+
+    private static string Render(XmResolvedSurface surface)
+    {
+        var text = new StringBuilder();
+        Surface(text, surface);
+        return text.ToString();
+    }
 
     /// <summary>How an event of a slice moves a viewer (D15).</summary>
     private static string Moves(EmSpec em, XmPersona? viewer, string slice) =>
@@ -156,7 +176,8 @@ public static class XmReport
                     json.WriteStartObject();
                     json.WriteString("position", at.ToString());
                     String(json, "lastSlice", lastSlice);
-                    String(json, "current", resolved.Current);
+                    String(json, "current", resolved.Current?.Name);
+                    String(json, "routed", resolved.Routed?.Command);
                     json.WriteStartArray("surfaces");
                     foreach (var surface in resolved.Surfaces)
                         Surface(json, surface);

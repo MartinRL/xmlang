@@ -84,6 +84,14 @@ public static class XmLinter
                 LintCommandItem(surface, command, world, findings);
         }
 
+        // `self:` says the viewer has an entry of her own in the view: the surface tells her
+        // something about herself. Without `for:` it is also a surface of a viewer without a
+        // persona, who has no entry and is told the same.
+        if (surface.For.Count == 0)
+            foreach (var view in surface.Compose.Select(i => i.View).Where(v => v?.Self is not null))
+                findings.Add(new("xm-self-without-for", XmSeverity.Info,
+                    $"surface '{surface.Name}' composes '{view!.Name}' with self '{view.Self}' and declares no `for:`: it tells the viewer something about herself, and it is also shown to a viewer without a persona, who has no entry of her own"));
+
         if (em.Elements.Any(e => e.Kind is 'v' or 's'
                                  && (e.Name == surface.Name || $"{e.Lane} / {e.Name}" == surface.Name
                                      || e.Kind == 's' && EmSpec.Split(surface.Name).Name == e.Name)))

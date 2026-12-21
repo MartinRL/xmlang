@@ -25,6 +25,7 @@ public class XmLinterTests
             surfaces:
               Dashboard:
                 during: [open]
+                for: [Owner, Customer]
                 compose:
                   - v: Storefront
                     self: items.itemId

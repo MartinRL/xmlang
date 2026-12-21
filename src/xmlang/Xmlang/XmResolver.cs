@@ -49,16 +49,18 @@ public static class XmResolver
         new XmWorld(em, xm).Resolve(situation);
 
     /// <summary>D15, one event: does an event of <paramref name="slice"/> advance the viewer?
-    /// It does when she was its actor, when the slice has no actor initiator (an automation's
-    /// or a translator's event moves everyone), or when she holds none of the roles of the
-    /// slice's actors. It does not when she holds one of those roles and someone else acted:
-    /// a peer's event leaves her where she is.</summary>
+    /// Every event does, with one exception: a peer's. It does not advance a viewer who holds
+    /// one of the roles of the slice's actors when someone else was its actor (she has that
+    /// act of her own to do, and another's doing it leaves her where she is). So an event of
+    /// a slice without an actor initiator (an automation's, a translator's) advances
+    /// everyone, and a viewer who holds no role (an observer, a viewer without a persona) is
+    /// advanced by every event: she has no act of her own, and follows the instance.</summary>
     public static bool Advances(EmSpec em, XmPersona? viewer, string slice, bool viewerIsActor)
     {
         if (viewerIsActor)
             return true;
-        var actors = em.Initiators.Where(i => i.Slice == slice && i.IsActor()).Select(i => i.NormalizedRole).ToList();
-        return actors.Count == 0 || !XmWorld.RolesOf(viewer).Any(actors.Contains);
+        var actors = em.Initiators.Where(i => i.Slice == slice && i.IsActor()).Select(i => i.NormalizedRole);
+        return !XmWorld.RolesOf(viewer).Any(actors.Contains);
     }
 
     /// <summary>D15 over a history: the slice of the most recent event that advanced the viewer
@@ -93,20 +95,25 @@ public static class XmResolver
     /// <summary>D8, first layer, for one instance: what the lifecycle says of
     /// <paramref name="command"/> where that instance is. It is what
     /// <see cref="XmEnablement.PerInstance"/> defers to: the transformer knows the position of
-    /// the row the command addresses.</summary>
+    /// the row the command addresses.
+    ///
+    /// What it costs: it reads the command's lifecycle and, where the command is taken, walks
+    /// its scenarios for state guards, on every call (it builds no world, and keeps nothing).
+    /// Ask it per row of a worklist. Do not ask it for a command <see cref="Resolve"/> already
+    /// gave you: on a surface bound by a `during`, and on a surface without one when an
+    /// instance of the command's model is in view (a bare form reached at an instance),
+    /// <see cref="XmResolvedCommand.Enablement"/> is this answer, and a second table beside
+    /// the resolved one is a second place to be wrong.</summary>
     public static XmEnablement Enablement(EmSpec em, string command, XmPosition position)
     {
-        var world = new XmWorld(em, EmptyXm);
         var model = em.LifecycleOf(command)?.Model;
-        return world.EnablementAt(command, position switch
+        return XmWorld.EnablementAt(em, command, position switch
         {
             XmPosition.In at when at.Model == model => at.Phase,
             XmPosition.Absent => XmWorld.Absent,
             _ => null,
         });
     }
-
-    private static readonly XmSpec EmptyXm = new(null, [], [], [], [], new Dictionary<string, XmLabelMap>(), []);
 }
 
 /// <summary>A view as a surface composes it and as a slice ends in it: its kind (`v`, or `s`
@@ -289,10 +296,23 @@ internal sealed class XmWorld
     public XmResolved Resolve(XmSituation situation)
     {
         var all = Surfaces(situation.Viewer);
-        return new XmResolved(
-            [.. all.Where(s => Applies(s.Surface, situation.Viewer) && Active(s.Surface, situation.Position))
-                .Select(s => Resolve(s, all, situation.Viewer, situation.Position))],
-            Current(situation.Viewer, situation.Position, situation.LastSlice));
+        var shown = all.Where(s => Applies(s.Surface, situation.Viewer) && Active(s.Surface, situation.Position)).ToList();
+        var resolved = shown.Select(s => Resolve(s, all, situation.Viewer, situation.Position)).ToList();
+
+        // The surface she is on is handed over as the thing itself, not as a name to look up.
+        // A viewer without a persona is first routed (D16): to the default surface of that
+        // command's slice, a bare form unless the slice still owes a view.
+        if (Routed(situation.Viewer, situation.Position) is { } routed)
+        {
+            var form = shown.FindIndex(s => s.Kind != XmSurfaceKind.Written && s.Surface.Name == routed.Slice);
+            var command = routed.Commands.First().Name;
+            if (form >= 0 && resolved[form].Commands.FirstOrDefault(c => c.Command == command) is { } sent)
+                return new XmResolved(resolved, resolved[form], sent);
+        }
+
+        var on = Selected(situation.Viewer, situation.Position, situation.LastSlice);
+        var current = on is null ? -1 : shown.FindIndex(s => ReferenceEquals(s.Surface, on));
+        return new XmResolved(resolved, current < 0 ? null : resolved[current]);
     }
 
     public XmResolvedSurface Resolve(XmPlaced placed, IReadOnlyList<XmPlaced> all, XmPersona? viewer, XmPosition position) =>
@@ -326,44 +346,47 @@ internal sealed class XmWorld
 
     /// <summary>On a surface bound by a `during` the position in view is the position of the
     /// instance the surface is about. A surface without one is about no instance: a command
-    /// that is taken in `absent` needs none and is taken; every other command addresses an
-    /// instance the surface does not fix.</summary>
+    /// that is taken in `absent` needs none and is taken. Every other command addresses an
+    /// instance: the one in view when it is of the command's model (a bare form reached at a
+    /// game: the lifecycle answers for that game), and otherwise one the surface does not fix
+    /// (a row of a worklist: per instance).</summary>
     public XmEnablement Enablement(XmSurface surface, string command, XmPosition position)
     {
         var model = Em.LifecycleOf(command)?.Model;
+        var here = position is XmPosition.In at && at.Model == model ? at.Phase : null;
         if (!surface.During.IsAll())
-            return EnablementAt(command, position is XmPosition.In at && at.Model == model ? at.Phase : null);
+            return EnablementAt(Em, command, here);
         var during = Em.During(command);
-        return during is null || during.Contains(Absent) ? EnablementAt(command, Absent) : new XmEnablement.PerInstance();
+        return during is null || during.Contains(Absent) ? EnablementAt(Em, command, Absent) : EnablementAt(Em, command, here);
     }
 
     /// <summary>What the lifecycle says of a command where its own model is; a null position is
     /// one the resolver does not know. A command whose model declares no lifecycle for it is
     /// refused by nothing the Event Model says.</summary>
-    public XmEnablement EnablementAt(string command, string? position)
+    public static XmEnablement EnablementAt(EmSpec em, string command, string? position)
     {
-        if (Em.LifecycleOf(command) is not { } lifecycle || lifecycle.Find(command)?.During is not { } during)
-            return new XmEnablement.Taken(StateGuards(command, null));
+        if (em.LifecycleOf(command) is not { } lifecycle || lifecycle.Find(command)?.During is not { } during)
+            return new XmEnablement.Taken(StateGuards(em, command, null));
         if (position is null)
             return new XmEnablement.PerInstance();
         return during.Contains(position)
-            ? new XmEnablement.Taken(StateGuards(command, position))
-            : new XmEnablement.Refused(lifecycle.Answer(command, position));
+            ? new XmEnablement.Taken(StateGuards(em, command, position))
+            : new XmEnablement.Refused((lifecycle.Answer(command, position) as EmAnswer.Refused)?.Rejection);
     }
 
     /// <summary>The state guards of a command in a position: the rejections, other than the
     /// lifecycle's, for which the Event Model holds a rejection scenario and a success scenario
     /// in the same position with equal `when` props and a different `given`. The state decides
     /// them, so the decider is asked. A null position ranges over all of them.</summary>
-    public IReadOnlyList<string> StateGuards(string command, string? position)
+    public static IReadOnlyList<string> StateGuards(EmSpec em, string command, string? position)
     {
-        var declared = Em.LifecycleOf(command);
+        var declared = em.LifecycleOf(command);
         var own = declared?.Find(command);
         var lifecycles = new HashSet<string?> { declared?.Absent, own?.Otherwise };
         foreach (var rejection in own?.OtherwiseIn?.Values ?? [])
             lifecycles.Add(rejection);
 
-        var scenarios = Em.Scenarios.Where(s => s.Command == command && (position is null || s.Position == position)).ToList();
+        var scenarios = em.Scenarios.Where(s => s.Command == command && (position is null || s.Position == position)).ToList();
         return [.. scenarios
             .Where(refused => !refused.Success && refused.Rejection is not null && !lifecycles.Contains(refused.Rejection)
                               && scenarios.Any(taken => taken.Success && taken.Position == refused.Position
@@ -445,31 +468,35 @@ internal sealed class XmWorld
     private IEnumerable<XmSurface> Preferred(IEnumerable<XmSurface> surfaces, XmPersona? viewer, string model, string phase) =>
         surfaces.OrderBy(s => s.Compose.Any(i => i.Command is { } c && Renders(viewer, c.Name) && IsTaken(c.Name, model, phase)) ? 0 : 1);
 
-    /// <summary>The surface the viewer is on at an instance. One `during`-bound surface in her
-    /// cell: that one. Several: the one composing the terminal view of the slice whose event
-    /// last advanced her; where several compose it, or no such event is known,
-    /// <see cref="Preferred"/>. A viewer without a persona is first routed to the bare form of
-    /// the first command she can send that is taken where the instance is (D16).</summary>
-    public string? Current(XmPersona? viewer, XmPosition position, string? lastSlice)
+    /// <summary>The name of the surface the viewer is on at an instance: the form a viewer
+    /// without a persona is routed to (D16), else the selection default's pick.</summary>
+    public string? Current(XmPersona? viewer, XmPosition position, string? lastSlice) =>
+        Routed(viewer, position)?.Slice ?? Selected(viewer, position, lastSlice)?.Name;
+
+    /// <summary>The selection default (D15). One `during`-bound surface in her cell: that one.
+    /// Several: the one composing the terminal view of the slice whose event last advanced
+    /// her; where several compose it, or no such event is known, <see cref="Preferred"/>.</summary>
+    public XmSurface? Selected(XmPersona? viewer, XmPosition position, string? lastSlice)
     {
         if (position is not XmPosition.In at)
             return null;
-        if (viewer is null && Route(at.Model, at.Phase) is { } form)
-            return form;
         var cell = Cell(viewer, at.Model, at.Phase);
         if (cell.Count <= 1)
-            return cell.FirstOrDefault()?.Name;
+            return cell.FirstOrDefault();
         var candidates = cell;
         if (lastSlice is not null && TerminalViewOf(lastSlice) is { } view && cell.Where(s => Composes(s, view)).ToList() is { Count: > 0 } composing)
             candidates = composing;
-        return Preferred(candidates, viewer, at.Model, at.Phase).First().Name;
+        return Preferred(candidates, viewer, at.Model, at.Phase).First();
     }
 
-    /// <summary>D16: the bare form (named by its slice) of the first command, in Event Model
-    /// order, that a viewer without a persona can send and that is taken in the position.</summary>
-    private string? Route(string model, string phase) =>
-        Em.Chains.FirstOrDefault(c => c.Commands.FirstOrDefault()?.Name is { } command
-                                      && OwesBareForm(null, command) && IsTaken(command, model, phase))?.Slice;
+    /// <summary>D16: the slice of the first command, in Event Model order, that a viewer
+    /// without a persona can send and that is taken where the instance is. She is routed to
+    /// its form before any selection. Null for a persona, and with no instance in view.</summary>
+    public EmSliceChain? Routed(XmPersona? viewer, XmPosition position) =>
+        viewer is null && position is XmPosition.In at
+            ? Em.Chains.FirstOrDefault(c => c.Commands.FirstOrDefault()?.Name is { } command
+                                            && OwesBareForm(null, command) && IsTaken(command, at.Model, at.Phase))
+            : null;
 
     public string? Entry(XmPersona? viewer)
     {

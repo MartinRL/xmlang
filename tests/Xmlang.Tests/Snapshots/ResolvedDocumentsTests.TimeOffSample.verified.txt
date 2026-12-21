@@ -25,9 +25,33 @@ persona Manager (roles: manager)
     ✍️ Assign Reviewer (bare form)
       c AssignReviewer: primary; rendered; per instance; stay
   Request.pending: nothing is bound here
+    RequestDetail (written)
+      v State / Request: primary employeeId, startDate, endDate, reason; secondary phase, createdAt; on-demand requestId, managerId, rejectionReason, approvedAt, rejectedAt
+      c ApproveRequest: primary, confirm; rendered; refused: RequestNotAwaitingReview; to PendingRequests
+      c RejectRequest: primary; rendered; refused: RequestNotAwaitingReview; to PendingRequests
+    ✍️ Assign Reviewer (bare form)
+      c AssignReviewer: primary; rendered; taken; stay
   Request.awaiting_review: nothing is bound here
+    RequestDetail (written)
+      v State / Request: primary employeeId, startDate, endDate, reason; secondary phase, createdAt; on-demand requestId, managerId, rejectionReason, approvedAt, rejectedAt
+      c ApproveRequest: primary, confirm; rendered; taken; to PendingRequests
+      c RejectRequest: primary; rendered; taken; to PendingRequests
+    ✍️ Assign Reviewer (bare form)
+      c AssignReviewer: primary; rendered; refused: RequestNotPending; stay
   Request.approved: nothing is bound here
+    RequestDetail (written)
+      v State / Request: primary employeeId, startDate, endDate, reason; secondary phase, createdAt; on-demand requestId, managerId, rejectionReason, approvedAt, rejectedAt
+      c ApproveRequest: primary, confirm; rendered; refused: RequestNotAwaitingReview; to PendingRequests
+      c RejectRequest: primary; rendered; refused: RequestNotAwaitingReview; to PendingRequests
+    ✍️ Assign Reviewer (bare form)
+      c AssignReviewer: primary; rendered; refused: RequestNotPending; stay
   Request.rejected: nothing is bound here
+    RequestDetail (written)
+      v State / Request: primary employeeId, startDate, endDate, reason; secondary phase, createdAt; on-demand requestId, managerId, rejectionReason, approvedAt, rejectedAt
+      c ApproveRequest: primary, confirm; rendered; refused: RequestNotAwaitingReview; to PendingRequests
+      c RejectRequest: primary; rendered; refused: RequestNotAwaitingReview; to PendingRequests
+    ✍️ Assign Reviewer (bare form)
+      c AssignReviewer: primary; rendered; refused: RequestNotPending; stay
 viewer without a persona
   entry: none
   navigation: none

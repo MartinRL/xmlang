@@ -227,7 +227,7 @@ public class XmLinterV06Tests
         // is for em lint to report). xm follows the declaration, not the scenarios.
         var declared = EmParser.Parse(Em.ReplaceLineEndings("\n").Replace(
             "        props: { invoiceId: Guid }\n      - x: NotSubmitted",
-            "        props: { invoiceId: Guid }\n        during: paid\n        otherwise: NotSubmitted\n      - x: NotSubmitted"));
+            "        props: { invoiceId: Guid }\n        during: paid\n        otherwise: InvoiceNotPaid\n      - x: NotSubmitted"));
         IReadOnlyList<XmFinding> Offered(string phase) => [.. XmLinter.Lint(
                 XmParser.Parse($"{Header}\nsurfaces:\n  S:\n    during: {{ Invoice: [{phase}] }}\n    compose: [{{ v: Approval queue }}, {{ c: ApproveInvoice }}]\n"),
                 declared)

@@ -50,12 +50,12 @@ public class DocumentsTests
         cells.Should().HaveCount(160); // 16 commands by 10 positions
         cells.Count(cell => cell.Command.During!.Contains(cell.Position)).Should().Be(18);
         cells.Where(cell => !cell.Command.During!.Contains(cell.Position))
-            .Should().OnlyContain(cell => invoice.Answer(cell.Command.Command, cell.Position) != null);
+            .Should().OnlyContain(cell => invoice.Answer(cell.Command.Command, cell.Position) is EmAnswer.Refused);
 
         // The cells through which a body that passed every test paid a voided invoice
         // (prototypes/lean/s5-lob-lean-first, I4): no scenario looks at them.
-        invoice.Answer("SubmitInvoice", "voided").Should().Be("InvoiceNotDraft");
-        invoice.Answer("ExecutePaymentRun", "voided").Should().Be("InvoiceNotScheduled");
+        invoice.Answer("SubmitInvoice", "voided").Should().Be(new EmAnswer.Refused("InvoiceNotDraft"));
+        invoice.Answer("ExecutePaymentRun", "voided").Should().Be(new EmAnswer.Refused("InvoiceNotScheduled"));
     }
 
     [Fact]

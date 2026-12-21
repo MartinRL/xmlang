@@ -14,6 +14,7 @@
           "position": "absent",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "RequestHistory",
@@ -65,6 +66,7 @@
           "position": "Request.pending",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "RequestHistory",
@@ -116,6 +118,7 @@
           "position": "Request.awaiting_review",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "RequestHistory",
@@ -167,6 +170,7 @@
           "position": "Request.approved",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "RequestHistory",
@@ -218,6 +222,7 @@
           "position": "Request.rejected",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "RequestHistory",
@@ -283,6 +288,7 @@
           "position": "absent",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "PendingRequests",
@@ -441,6 +447,7 @@
           "position": "Request.pending",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "PendingRequests",
@@ -507,7 +514,8 @@
                   "confirm": true,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotAwaitingReview"
                   },
                   "destination": {
                     "kind": "to",
@@ -520,7 +528,8 @@
                   "confirm": false,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotAwaitingReview"
                   },
                   "destination": {
                     "kind": "to",
@@ -585,7 +594,8 @@
                   "confirm": false,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "taken",
+                    "stateGuards": []
                   },
                   "destination": {
                     "kind": "stay"
@@ -599,6 +609,7 @@
           "position": "Request.awaiting_review",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "PendingRequests",
@@ -665,7 +676,8 @@
                   "confirm": true,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "taken",
+                    "stateGuards": []
                   },
                   "destination": {
                     "kind": "to",
@@ -678,7 +690,8 @@
                   "confirm": false,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "taken",
+                    "stateGuards": []
                   },
                   "destination": {
                     "kind": "to",
@@ -743,7 +756,8 @@
                   "confirm": false,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotPending"
                   },
                   "destination": {
                     "kind": "stay"
@@ -757,6 +771,7 @@
           "position": "Request.approved",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "PendingRequests",
@@ -823,7 +838,8 @@
                   "confirm": true,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotAwaitingReview"
                   },
                   "destination": {
                     "kind": "to",
@@ -836,7 +852,8 @@
                   "confirm": false,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotAwaitingReview"
                   },
                   "destination": {
                     "kind": "to",
@@ -901,7 +918,8 @@
                   "confirm": false,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotPending"
                   },
                   "destination": {
                     "kind": "stay"
@@ -915,6 +933,7 @@
           "position": "Request.rejected",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": [
             {
               "name": "PendingRequests",
@@ -981,7 +1000,8 @@
                   "confirm": true,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotAwaitingReview"
                   },
                   "destination": {
                     "kind": "to",
@@ -994,7 +1014,8 @@
                   "confirm": false,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotAwaitingReview"
                   },
                   "destination": {
                     "kind": "to",
@@ -1059,7 +1080,8 @@
                   "confirm": false,
                   "rendered": true,
                   "enablement": {
-                    "kind": "perInstance"
+                    "kind": "refused",
+                    "rejection": "RequestNotPending"
                   },
                   "destination": {
                     "kind": "stay"
@@ -1081,30 +1103,35 @@
           "position": "absent",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": []
         },
         {
           "position": "Request.pending",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": []
         },
         {
           "position": "Request.awaiting_review",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": []
         },
         {
           "position": "Request.approved",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": []
         },
         {
           "position": "Request.rejected",
           "lastSlice": null,
           "current": null,
+          "routed": null,
           "surfaces": []
         }
       ]

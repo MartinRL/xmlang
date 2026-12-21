@@ -1,0 +1,64 @@
+# The Experience Model of the made-up quiz (waiting.em.yaml), written with THE FAULT the three
+# testbed games had until 2026-12-21: the waiting surface tells the viewer something about
+# herself ("your answer is in": it composes a view with `self:`) and declares no `for:`, so it
+# is also a surface of a viewer who is nobody at the quiz.
+# Somebody's answer therefore takes her to it: she holds no role, so every event advances her
+# (xmlang-spec.md, "Selection within a cell"). `xm-self-without-for` reports the surface, and
+# `for: [Host, Player]` is the remedy: the tests hold both.
+xmlang: "0.6"
+model: waiting.em.yaml
+
+personas:
+  Host:
+    roles: [host, player]      # one person in two capacities: the host also plays
+  Player:
+    roles: [player]
+
+surfaces:
+  Catalog:
+    compose:
+      - v: Roster
+      - c: OpenQuiz
+
+  Lobby:
+    during: [lobby]
+    for: [Host]
+    compose:
+      - v: Roster
+        self: playerIds
+      - c: StartQuiz
+
+  LobbyPlayer:
+    during: [lobby]
+    for: [Player]
+    compose:
+      - v: Roster
+        self: playerIds
+
+  Card:
+    during: [started]
+    compose:
+      - v: Question
+      - c: SubmitAnswer
+
+  Waiting:                     # no `for:`, and it says "you": the fault
+    during: [started]
+    compose:
+      - v: Answers in
+        self: submittedPlayerIds
+
+  Outcome:
+    during: [started]
+    compose:
+      - v: Round result
+
+  Finished:
+    during: [ended]
+    compose:
+      - v: Standings
+
+labels:
+  en:
+    Waiting: Your answer is in
+    QuizAlreadyStarted: The quiz has already started.
+    QuizAlreadyEnded: The quiz is over.

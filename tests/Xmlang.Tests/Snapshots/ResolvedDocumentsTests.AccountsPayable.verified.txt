@@ -69,36 +69,81 @@ persona Approver (roles: approver)
   Invoice.draft: on InvoiceRecordApprover
     InvoiceRecordApprover (written, bound)
       v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; refused: InvoiceNotSubmitted; stay
+      c ApproveInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
+      c RejectInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
   Invoice.submitted: on InvoiceDecision
     InvoiceDecision (written, bound)
       v Invoice details: primary supplierName, totalAmount, currency, lines, costCenter, attachmentIds, dueDate; secondary invoiceNumber, invoiceDate, netAmount, vatAmount, createdBy, phase; on-demand invoiceId, supplierId, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference
       c ApproveInvoice: primary; rendered; taken, ask the decider about CannotApproveOwnInvoice, ExceedsApprovalLimit; to ApproverHome
       c RejectInvoice: secondary; rendered; taken; to ApproverHome
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; taken, ask the decider about ExceedsApprovalLimit, CannotApproveOwnInvoice; stay
+      c ApproveInvoice: secondary; rendered; taken, ask the decider about CannotApproveOwnInvoice, ExceedsApprovalLimit; stay
+      c RejectInvoice: secondary; rendered; taken; stay
   Invoice.onHold: on InvoiceHeldOthers
     InvoiceHeldOthers (written, bound)
       v Invoice details: primary holdReason, supplierName, invoiceNumber, totalAmount, phase; secondary lines, dueDate, costCenter; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, rejectionReason, voidReason, paymentDate, bankReference
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; refused: InvoiceNotSubmitted; stay
+      c ApproveInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
+      c RejectInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
   Invoice.approved: on InvoiceApprovedApprover
     InvoiceApprovedApprover (written, bound)
       v Invoice details: primary supplierName, invoiceNumber, totalAmount, phase, paymentDate; secondary lines, costCenter, dueDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, bankReference
       c VoidInvoice: overflow; rendered; taken; to InvoiceClosed
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; refused: InvoiceNotSubmitted; stay
+      c ApproveInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
+      c RejectInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
   Invoice.rejected: on InvoiceRecordApprover
     InvoiceRecordApprover (written, bound)
       v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; refused: InvoiceNotSubmitted; stay
+      c ApproveInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
+      c RejectInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
   Invoice.scheduled: on InvoiceApprovedApprover
     InvoiceApprovedApprover (written, bound)
       v Invoice details: primary supplierName, invoiceNumber, totalAmount, phase, paymentDate; secondary lines, costCenter, dueDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, bankReference
       c VoidInvoice: overflow; rendered; taken; to InvoiceClosed
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; refused: InvoiceNotSubmitted; stay
+      c ApproveInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
+      c RejectInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
   Invoice.paid: on InvoiceRecordApprover
     InvoiceRecordApprover (written, bound)
       v Invoice details: primary phase, supplierName, invoiceNumber, totalAmount, rejectionReason; secondary lines, dueDate, costCenter, createdBy, paymentDate; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; refused: InvoiceNotSubmitted; stay
+      c ApproveInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
+      c RejectInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
   Invoice.voided: on InvoiceClosed
     InvoiceClosed (written, bound)
       v Invoice details: primary phase, voidReason, supplierName, invoiceNumber, totalAmount; secondary lines, dueDate, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason
       v Audit trail: primary entries; on-demand invoiceId
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; refused: InvoiceNotSubmitted; stay
+      c ApproveInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
+      c RejectInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
   Invoice.discarded: on InvoiceClosed
     InvoiceClosed (written, bound)
       v Invoice details: primary phase, voidReason, supplierName, invoiceNumber, totalAmount; secondary lines, dueDate, costCenter, createdBy; on-demand currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason
       v Audit trail: primary entries; on-demand invoiceId
+    ApproverHome (written)
+      v Approval queue: primary pending; secondary lastBulkResult; on-demand blocked; self approverId
+      c ApproveInvoices: primary; rendered; refused: InvoiceNotSubmitted; stay
+      c ApproveInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
+      c RejectInvoice: secondary; rendered; refused: InvoiceNotSubmitted; stay
 persona Controller (roles: controller)
   entry: SupplierDirectory
   navigation: SupplierDirectory, SupplierRecordReadOnly, InvoiceWorklist, ControllerHome, PaymentRuns, InvoiceHistory
@@ -172,6 +217,11 @@ persona Admin (roles: admin)
       c DeactivateSupplier: overflow; rendered; per instance; stay
       c ReactivateSupplier: overflow; rendered; per instance; stay
   Supplier.present: nothing is bound here
+    SupplierRecord (written)
+      v Supplier details: primary name, supplierNumber, status, bankAccount, paymentTermsDays; secondary vatNumber, openInvoices; on-demand supplierId, version
+      c UpdateSupplier: primary; rendered; taken; stay
+      c DeactivateSupplier: overflow; rendered; taken, ask the decider about SupplierHasOpenInvoices; stay
+      c ReactivateSupplier: overflow; rendered; taken; stay
   Invoice.draft: nothing is bound here
   Invoice.submitted: nothing is bound here
   Invoice.onHold: nothing is bound here

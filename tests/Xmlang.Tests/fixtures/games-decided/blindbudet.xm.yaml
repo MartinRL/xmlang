@@ -1,0 +1,283 @@
+# Blindbudet — Experience Model (xmlang v0.2.0), reverse-engineered AS-IMPLEMENTED from
+# the shipped UI (Components/Blindbudet/*.razor, AuctionScreenModels.cs, playful.css)
+# against specs/blindbudet.em.yaml. Judgments were read off the running product
+# and recorded as data; nothing here is invented.
+#
+# Findings from the reverse-engineering (spec dogfood notes):
+#   1. The EM originally modeled SURFACES instead of data nouns (`Screen /` view lane);
+#      v0.2's xm-screen-lane-view info documented the smell. RESOLVED: screen views are
+#      now bare data nouns (Roster, Round scores, Scoreboard) across all three games.
+#   2. Bare command forms exist in the real UI exactly as the strict compose rule predicts:
+#      AuctionHostForm (OpenAuction) and AuctionJoinForm (JoinAuction) compose no view and
+#      are therefore NOT surfaces here — they are served by the transformer's defaults.
+#   3. EM/UI divergence: the EM has AskNextLot/EndAuction as ⚙️ System processors gated by
+#      Todo read-models; the implemented UI gives the host explicit buttons ("Nästa
+#      budrunda" / "Visa slutställning") on the round-results screen. As-implemented, both
+#      commands are composed on RundresultatVärd.
+#   4. Host/player screen variants (lobby, round results) map cleanly to `for:`-scoped
+#      surfaces; the shared view is composed twice with different salience/commands.
+#   5. The keypad bid input and the 2 s polling wait states are concrete-UI stratum:
+#      correctly inexpressible in xmlang (geometry/behavior prohibition holds).
+#   6. RESOLVED in v0.2: dotted label paths broke on EM names containing `/` and spaces;
+#      labels are now nested exact-name maps (rename-indifferent by construction).
+#   7. Katalog carries no `during:` — the catalog is STREAM-LESS reference data shown before
+#      any auction exists (AuctionPhase's NotCreated is a C# sentinel, not an EM phase).
+#      A phase claim would be invented, so the surface stays active in all phases.
+#   8. `during` × `for` places every game surface, but the started-phase player split
+#      (Budgivning vs Väntan vs Rundresultat: has the viewer bid? is the lot resolved?)
+#      is exactly the fine selection v0.2 declares inexpressible — it stays a hand-written
+#      selector (AuctionScreens.Select) in the concrete stratum.
+
+xmlang: "0.6"
+model: blindbudet.em.yaml
+
+personas:
+  Värd:
+    roles: [🧑‍🏫 host, 🧑‍🎓 Player]   # the host also plays: one person in two capacities
+    props:
+      goal: open and start the auction, drive the reveal pacing — and play along
+      device: phone in hand
+      context: co-located party, one room, everyone on their own screen
+  Spelare:
+    roles: [🧑‍🎓 Player]
+    props:
+      goal: join via QR/link, estimate under hidden information without overbidding
+      device: phone in hand
+      context: co-located party, one room
+
+surfaces:
+  Katalog:
+    # no during: — stream-less reference data (finding 7)
+    compose:
+      - v: Pack catalog
+        fields:
+          primary: [packs]
+      - c: OpenAuction
+        prominence: primary
+
+  LobbyVärd:
+    during: { Game: [lobby] }
+    for: [Värd]
+    compose:
+      - v: Roster
+        self: players.playerId
+        fields:
+          primary: [joinCode, players]
+          on-demand: [gameId]
+      - c: StartAuction
+        prominence: primary
+        confirm: true          # a consequence to others: joining closes at the start (ADR 024)
+
+  LobbySpelare:
+    during: { Game: [lobby] }
+    for: [Spelare]
+    compose:
+      - v: Roster
+        self: players.playerId
+        fields:
+          primary: [players]
+          on-demand: [joinCode, gameId]
+
+  Budgivning:
+    during: { Game: [started] }
+    compose:
+      - v: Lot card
+        fields:
+          primary: [description, unit]
+          secondary: [lotIndex, totalLots]
+          on-demand: [gameId]
+      - c: PlaceBid
+        prominence: primary
+
+  Väntan:
+    during: { Game: [started] }
+    # For the two who can have bid (the host also plays). The heading tells the viewer that her
+    # bid is placed, so the surface is not for nobody in particular: a viewer without a persona
+    # has placed none, and without this line the selection default gave her this surface as
+    # soon as anybody had bid (ADR 027, amendment).
+    for: [Värd, Spelare]
+    compose:
+      - v: Bid progress
+        # identity lives in the id lists themselves; the viewer is by construction in
+        # submittedPlayerIds (you only see Väntan after your own bid) — "du · klar"
+        self: submittedPlayerIds
+        fields:
+          primary: [pendingPlayerIds]
+          secondary: [submittedPlayerIds, lotIndex]
+          on-demand: [gameId]
+
+  RundresultatVärd:
+    during: { Game: [started] }
+    for: [Värd]
+    compose:
+      - v: Round scores
+        self: playerProfits.playerId
+        fields:
+          primary: [trueWorth, winnerIds, playerProfits]
+          secondary: [pricePaid, lotIndex]
+          on-demand: [gameId]
+      - c: AskNextLot
+        prominence: primary
+      - c: EndAuction
+        prominence: primary
+
+  RundresultatSpelare:
+    during: { Game: [started] }
+    compose:
+      - v: Round scores
+        self: playerProfits.playerId
+        fields:
+          primary: [trueWorth, winnerIds, playerProfits]
+          secondary: [pricePaid, lotIndex]
+          on-demand: [gameId]
+
+  Slutställning:
+    during: { Game: [ended] }
+    compose:
+      - v: Scoreboard
+        fields:
+          primary: [finalScoreboard, winnerIds]
+          on-demand: [gameId]
+
+journeys:
+  VärdensAuktion:
+    for: [Värd]
+    slices:
+      - ✍️ Open Auction
+      - ✍️ Start Auction
+      - ✍️ Place Bid
+      - ✍️ Reveal Lot
+      - ✍️ Next Lot
+      - ✍️ End Auction
+  SpelarensRunda:
+    for: [Spelare]
+    slices:
+      - ✍️ Join Auction
+      - ✍️ Place Bid
+      - ✍️ Reveal Lot
+
+# Copy harvested verbatim from the Razor components (sv-SE, playful/informal register).
+# v0.2 nested labels: keys are EXACT element names (no dotted paths); $self = the
+# element's own label beside field keys, $empty = empty-state copy.
+labels:
+  sv:
+    register: lekfull, informell
+    # commands (+ their form fields)
+    OpenAuction:
+      $self: Skapa auktion
+      hostName: Ditt namn
+    JoinAuction:
+      $self: Gå med
+      playerName: Ditt namn
+    StartAuction:
+      $self: Starta auktion
+      $confirm: "Starta auktionen? Sedan kan ingen fler gå med."   # the assent asked before the command is sent
+    PlaceBid:
+      $self: Lägg bud!
+      amount: Ditt bud
+    AskNextLot: Nästa budrunda
+    EndAuction: Visa slutställning
+    # view fields
+    "Roster":
+      players: Spelare
+    "Bid progress":
+      submittedPlayerIds: Klara
+      pendingPlayerIds: Väntar på
+    "Round scores":
+      trueWorth: Sant värde
+      playerProfits: Poäng
+      pricePaid: Bud
+      winnerIds:
+        $empty: Ingen vann – alla bjöd över.
+    "Scoreboard":
+      finalScoreboard: Slutställning
+    # surfaces (their on-screen headings)
+    Katalog: Välj lek
+    LobbyVärd: Skanna för att gå med
+    LobbySpelare: Du är med! 🎉
+    Väntan: Ditt bud är lagt ✓
+    Slutställning: Slutställning
+    # rejections: what a refused command answers, keyed by the rejection's name (ADR 023).
+    # String form only. Every rejection the Event Model declares has one: XmCatalog
+    # refuses to start otherwise, and so does RejectionLabelTests.
+    AuctionPackNotFound: Leken hittades inte.
+    AuctionPackEmpty: Leken har inga budrundor.
+    AuctionNotFound: Auktionen hittades inte.
+    AuctionAlreadyExists: Auktionen finns redan.
+    AuctionAlreadyStarted: Auktionen har redan startat.
+    AuctionNotStarted: Auktionen har inte startat.
+    AuctionAlreadyEnded: Auktionen är redan slut.
+    NameAlreadyTaken: Namnet är upptaget.
+    NotEnoughPlayers: Det behövs minst 2 spelare.
+    PlayerNotInAuction: Du är inte med i auktionen.
+    BidNegative: Budet kan inte vara negativt.
+    AlreadyBid: Du har redan lagt ett bud i den här budrundan.
+    LotAlreadyResolved: Budrundan är redan avslöjad.
+    NotCurrentLot: Det är inte den budrundan som pågår.
+    NotAllBidsIn: Alla har inte lagt bud än.
+    LotNotResolved: Budrundan är inte avslöjad än.
+    NoNextLot: Det finns inga fler budrundor.
+    LotsRemain: Det finns budrundor kvar.
+    # personas
+    Värd: Värd
+    Spelare: Spelare
+
+# Sanctioned visual vocabulary (DTCG), transcribed from wwwroot/css/playful.css :root.
+tokens:
+  color:
+    bg:
+      $type: color
+      $value: "#fff7ec"
+    bg-2:
+      $type: color
+      $value: "#ffeccf"
+    ink:
+      $type: color
+      $value: "#2b2118"
+    ink-soft:
+      $type: color
+      $value: "#7a6a58"
+    card:
+      $type: color
+      $value: "#fffdf9"
+    line:
+      $type: color
+      $value: "#f0e0c8"
+    mer:
+      $type: color
+      $value: "#21c08a"
+    mer-deep:
+      $type: color
+      $value: "#12805c"
+    mer-ink:
+      $type: color
+      $value: "#06281f"
+    mindre:
+      $type: color
+      $value: "#ffab40"
+    mindre-deep:
+      $type: color
+      $value: "#e07f0e"
+    mindre-ink:
+      $type: color
+      $value: "#3a2300"
+    accent:
+      $type: color
+      $value: "#ff5d73"
+    accent-2:
+      $type: color
+      $value: "#ff8a3d"
+  radius:
+    md:
+      $type: dimension
+      $value: 22px
+    sm:
+      $type: dimension
+      $value: 16px
+  font:
+    display:
+      $type: fontFamily
+      $value: ["Baloo 2", system-ui, sans-serif]
+    body:
+      $type: fontFamily
+      $value: [Nunito, system-ui, sans-serif]

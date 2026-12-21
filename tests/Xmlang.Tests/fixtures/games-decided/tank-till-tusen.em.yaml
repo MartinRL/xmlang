@@ -1,0 +1,1546 @@
+# Tänk Till Tusen — Event-Modeling spec for one arithmetic-puzzle game ("omgång").
+# Third sister spec, beside mer-eller-mindre.em.yaml (MEM) and
+# blindbudet.em.yaml (BlindBudet). Same emlang dialect & conventions; see
+# specs/CLAUDE.md. This is a THIRD Decider (TankState + its own Commands/Events/Errors)
+# living beside MEM and BlindBudet — it does NOT touch theirs.
+#
+# Conventions (identical to the sisters):
+#   triggers carry the actor role + originating screen
+#                                  (host / Quiz catalog, Player / Puzzle, System / ...)
+#   commands are bare              (OpenLobby, SubmitSolution)
+#   events carry the stream        (Game / LobbyOpened)
+#   exceptions are bare            (GameNotFound)
+#   screen views are bare data nouns; State/Todo views carry a lane
+#                                  (Puzzle, Todo / Outstanding solutions)
+#
+# View lanes:
+#   s: Game       the decider's decision model (state element, folded TankState); read by `decide`
+#   Todo / ...    processor-facing read-models the System observes (never shown)
+#   bare noun     human screens, named for the DATA they carry (Puzzle, Round scores)
+#
+# Lifecycle (declared, not shown by example; docs/adr/022): a command says in which
+# positions it is taken (`during:` = absent, or a phase of s: Game) and what it answers in
+# every other phase (`otherwise:` = one rejection, or a mapping from phase to rejection where
+# too early and too late need different names); on the empty state it answers the model's
+# `absent:` rejection. An event that moves the phase says where it leads (`enters:`); an
+# event without it cannot move the phase. The generator turns the keys into the guards of
+# Decide and the phase assignments of Evolve. A lifecycle rejection is declared by being
+# named, and no hand-written body returns one.
+#
+# x: steps: a slice lists exactly the rejections its hand-written body returns, the gates of
+# docs/adr/023 among them. A lifecycle rejection is never an x: step. Every rejection, of
+# either kind, has its copy as a label of the Experience Model (the game's xm document),
+# keyed by its name.
+#
+# Verification is decider-true: Given -> State / Game (prior events folded via evolve),
+# When -> command, Then -> events | x. Every command/processor slice expresses its Given
+# as the View State / Game (the single folded decision model — one Decider per game, one
+# State). A GWT case asserts only the props its `decide` actually reads.
+#
+# Automations are the Event-Modeling PROCESSOR pattern (no cog element):
+#   event(s) -> Todo read-model -> System trigger -> command -> event(s) -> Screen.
+#
+# GAME MODEL — the Countdown numbers game ("Le compte est bon"). Each round every player
+# gets the SAME six tal + the SAME mål (target) and a HARD 60-second countdown to reach the
+# target with the four räknesätt (+ − × ÷). This is the first game with a clock and a
+# multi-step answer.
+#
+#   TIMER: round start stamps startedAt; deadline = startedAt + 60s. The client ticks a
+#   COSMETIC clock and auto-submits on expiry (same mold as MEM's slider script — no new
+#   client capability, no WebSockets/SignalR/SSE, ADR 007). The SERVER owns the deadline,
+#   with a 3s GRACE (deadlinePassed = now >= deadline + 3s) so the timeout auto-lock's
+#   ceil-rounded clock + latency still lands: SubmitSolution after deadline + grace is
+#   rejected (DeadlinePassed); non-submitters score the worst (100). The score gear fires on
+#   a STATE-OR-CLOCK condition: allSolutionsIn OR deadline + grace has passed. The clock
+#   still SHOWS 60s (deadline itself is ungraced).
+#
+#   ANSWER = a replayable list of steps. Each Step merges two operands via one operator into
+#   a NEW operand. The client only ever builds legal steps; the SERVER re-validates by replay
+#   (trust boundary): the operand exists & is unused, op ∈ +−×÷, and the result is a POSITIVE
+#   INTEGER (÷ divides evenly, − stays > 0). The player's answer = a chosen operand
+#   (answerIndex). An invalid solution is rejected at submit (InvalidSolution).
+#
+#   SCORING (mirrors MEM — LOWEST total wins). Pure distance:
+#     reachedValue = replay(solution)   (the value at answerIndex)
+#     Δ            = |reachedValue − target|
+#     roundScore   = min(Δ, 100)   // exact hit -> -10 (best, bonus)
+#     The score IS the raw distance ("5 ifrån = 5 poäng") — the same scale every round,
+#     explainable at the kitchen table; a wild miss caps at 100 so no round costs more.
+#     No submission / no answer -> roundScore 100 (worst). LOWEST total wins (like MEM,
+#     OPPOSITE of BlindBudet). A single ScoreRound emits one PuzzleRevealed (once, surfacing
+#     the generator's sample solution) plus one RoundScored per player.
+#
+# ASSUMPTION: puzzles are GENERATED per game, not curated (NO CSV, no pack catalog). A pure
+# PuzzleGenerator draws tal + target and a bounded brute-force Solver guarantees the puzzle is
+# solvable and yields a sample solution. OpenLobby resolves the generator via a TankContext
+# dependency (same pattern that mints gameId/joinCode/openedAt) and stamps the full puzzle set
+# onto Game / LobbyOpened (puzzles: Puzzle[]). Each Puzzle carries its hidden sampleSolution
+# (like BlindBudet's hidden trueWorth) — Puzzle shows only numbers + target; the
+# sample is surfaced only at reveal (Round scores).
+#
+# DIFFICULTY: the Quiz catalog offers three nivåer — the generation knob is the MINIMUM number
+# of steps required to reach the target (the true difficulty dial of a Countdown puzzle):
+#   familj   — the target is reachable in <= 2 steps (a two-op route always exists)
+#   klassisk — unfiltered (any solvable target; the original v1 behavior)
+#   svår     — the SHORTEST route to the target needs >= 4 steps
+# OpenLobby carries the chosen difficulty; the generator filters candidate targets by the
+# solver's shortest solution. The stamped difficulty on LobbyOpened is the record of the choice
+# (the puzzles themselves already embody it).
+#
+# Types: every prop in `steps` below is one annotation of the dialect's closed type grammar,
+# and every enum and record is declared once, in the root `types:` section that follows
+# (specs/CLAUDE.md, "Types"). A type is the document's own: what it becomes in C# is the
+# generator's convention (docs/adr/025),
+# and the C# enums, records and state are GENERATED from this section and the state element
+# (docs/adr/030): nothing here is written a second time by hand.
+#
+# A range means two things by where it stands. On a command prop it is the DOMAIN the business
+# expects: a value outside it can arrive, and the body answers with a rejection (a scenario may
+# show exactly that). On an event, state or view prop, or on a field of a record they hold, it
+# is a LAW: no accepted decision emits or folds a value outside it.
+#
+#   ids                 Guid (gameId, playerId, hostPlayerId, joinCode); Guid[] for *PlayerIds
+#                       and winnerIds
+#   timestamps          DateTimeOffset (openedAt, joinedAt, startedAt, submittedAt, ...)
+#   deadline            DateTimeOffset (= round.startedAt + 60s; derived, not stored); none on
+#                       a todo row whose round has not started
+#   tal / target / value  int (1..): puzzles are positive integers, and so is every value a
+#                       replayed solution reaches
+#   points/scores       int. A roundScore is -10..100 (min(distance, 100); an exact hit -10;
+#                       no submission 100); a totalScore is a signed running sum
+#   index               int (0..) where a command or an event names a round, and inside a
+#                       Solution; the state's currentRoundIndex is -1 until the game starts
+#   per-player maps     map<Guid, T> on PuzzleRound (solutions, reachedValues, roundScores). The
+#                       folded decision model keys per-player data by playerId for O(1) lookup;
+#                       a map lives in the folded state only (em-type-map-on-wire). Wire EVENTS
+#                       stay flat with an explicit playerId (SolutionSubmitted, RoundScored)
+types:
+  TankPhase: lobby | started | ended
+  # The catalog row the host picks: the generation knob (see DIFFICULTY above).
+  Difficulty: familj | klassisk | svår
+  # The four räknesätt a step may apply.
+  Operator: add | sub | mul | div
+  Player: { playerId: Guid, name: string, isHost: bool }
+  # A row of the final scoreboard, carried on GameEnded.
+  ScoreboardEntry: { playerId: Guid, playerName: string, totalScore: int }
+  # One step of a solution: the operand at leftIndex combined with the operand at rightIndex,
+  # the result appended as a NEW operand (indexes point into the operand list as it grows).
+  Step: { leftIndex: int (0..), op: Operator, rightIndex: int (0..) }
+  # A replayable build: the steps in order, and the operand the player claims as the answer.
+  Solution:
+    steps: Step[]
+    answerIndex: int (0..)
+  # A generated puzzle: the tal, the mål and the generator's hidden sample solution (the proof
+  # that it is solvable, surfaced only at reveal).
+  Puzzle:
+    numbers: int (1..)[]
+    target: int (1..)
+    sampleSolution: Solution
+  # A row of Round scores, from the per-player RoundScored.
+  PlayerResult:
+    playerId: Guid
+    reachedValue: int (1..)?                 # none if the player submitted nothing
+    roundScore: int (-10..100)
+    totalScore: int
+  # One row per round of the Outstanding solutions todo list.
+  OutstandingSolution:
+    roundIndex: int (0..)
+    pendingPlayerIds: Guid[]
+    allSolutionsIn: bool
+    deadline: DateTimeOffset?                # none before the round starts
+  # The immutable puzzle card plus how it is being solved: one per puzzle of the set, loaded up front.
+  PuzzleRound:
+    puzzle: Puzzle                                   # immutable card from LobbyOpened
+    startedAt: DateTimeOffset? = none                # stamped at GameStarted (round 0) / NextPuzzleStarted; none before this round starts
+    solutions: map<Guid, Solution> = {}              # this round's submissions; key = playerId; folded in event-log order
+    sampleSolution: Solution? = none                 # surfaced at reveal (none before) = puzzle.sampleSolution onto the stream
+    reachedValues: map<Guid, int (1..)> = {}         # per-player replayed value, set at score; key = playerId (no entry for a non-submitter)
+    roundScores: map<Guid, int (-10..100)> = {}      # per-player score, set at score; key = playerId
+    scored: bool = false
+
+slices:
+
+  # --- Catalog / Setup -----------------------------------------------------
+
+  # ASSUMPTION: the catalog is NOT on the Game stream. Tänk Till Tusen has no packs/CSV — the
+  # catalog is three fixed rows, one per difficulty (familj | klassisk | svår; see DIFFICULTY
+  # above). Choosing one mints a game whose puzzles are generated at open with that knob.
+  👀 Quiz Catalog:
+    - v: Difficulty catalog
+
+  # OpenLobby mints the game and stamps a freshly GENERATED puzzle set onto LobbyOpened (same
+  # pattern that stamps gameId/joinCode/openedAt). The host is the first player (hostPlayerId),
+  # so a game is never empty. Each generated Puzzle is guaranteed solvable and carries its
+  # hidden sampleSolution.
+  #
+  # Test fixtures (referenced by name below):
+  #   puzzle0 = Puzzle { numbers: [10, 10], target: 100, sampleSolution: sampleSol0 }
+  #   puzzle1 = Puzzle { numbers: [5, 20],  target: 100, sampleSolution: sampleSol1 }
+  #   sampleSol0 = Solution { steps: [{ leftIndex: 0, op: mul, rightIndex: 1 }], answerIndex: 2 }  # 10×10=100
+  #   sampleSol1 = Solution { steps: [{ leftIndex: 0, op: mul, rightIndex: 1 }], answerIndex: 2 }  # 5×20=100
+  #   host hostName = Martin ; minted joinCode = joinCode
+  #
+  # NOTE: the stub context's GeneratePuzzles ignores roundCount and returns the two fixture
+  # puzzles — decider-true: decide only range-checks the count and passes it through. Any GWT
+  # issuing OpenLobby MUST carry roundCount (an omitted int prop constructs as 0 → RoundCountOutOfRange).
+  # At difficulty svår the stub deals NO puzzle: the one way a scenario can show a context
+  # that deals nothing (the application's own generator always deals as many as it is asked).
+  #
+  # The gates of the body, in the order they answer: x: RoundCountOutOfRange when roundCount
+  # is outside 4-21; x: PuzzleSetEmpty when the context deals no puzzle (a game with no round
+  # started and then refused every command for ever, "end" included: the invariant "once a
+  # game has started, the current round is a round of the set" was red on its first run,
+  # docs/adr/028).
+  ✍️ Open Lobby:
+    steps:
+      - a: 🧑‍🏫 host /Quiz catalog
+      - c: OpenLobby
+        props:
+          hostName: string
+          difficulty: Difficulty   # the catalog row the host picked; the generation knob
+          roundCount: int (4..21)   # how many puzzles the host chose on the host form; default 7
+        during: absent
+        otherwise: GameAlreadyExists   # a game is opened once: this stream already holds one
+      - x: RoundCountOutOfRange
+      - x: PuzzleSetEmpty
+      - e: Game / LobbyOpened
+        props:
+          gameId: Guid
+          hostPlayerId: Guid
+          hostName: string        # the host is the first player; their name lives here (never goes through JoinGame)
+          joinCode: Guid
+          difficulty: Difficulty   # record of the choice; the puzzles embody it
+          puzzles: Puzzle[]       # the set dealt: hidden samples; generated, always solvable
+          openedAt: DateTimeOffset
+        enters: lobby
+      - v: Roster
+    tests:
+      game can be created:
+        given:
+          - s: Game
+        when:
+          - c: OpenLobby
+            props: { hostName: Martin, difficulty: klassisk, roundCount: 7 }
+        then:
+          - e: Game / LobbyOpened
+            props:
+              hostPlayerId: minted
+              hostName: Martin
+              joinCode: minted
+              difficulty: klassisk
+              puzzles: [puzzle0, puzzle1]
+              openedAt: openedAt
+      cannot open with too few puzzles:
+        given:
+          - s: Game
+        when:
+          - c: OpenLobby
+            props: { hostName: Martin, difficulty: klassisk, roundCount: 3 }
+        then:
+          - x: RoundCountOutOfRange
+      cannot open with too many puzzles:
+        given:
+          - s: Game
+        when:
+          - c: OpenLobby
+            props: { hostName: Martin, difficulty: klassisk, roundCount: 22 }
+        then:
+          - x: RoundCountOutOfRange
+      cannot open a game the context deals no puzzle for:
+        given:
+          - s: Game
+        when:
+          - c: OpenLobby
+            props: { hostName: Martin, difficulty: svår, roundCount: 7 }
+        then:
+          - x: PuzzleSetEmpty
+
+  👀 Game Lobby:
+    steps:
+      - v: Roster
+        props:
+          gameId: Guid
+          joinCode: Guid
+          players: Player[]
+    tests:
+      lobby lists the host and joined players:
+        given:
+          - e: Game / LobbyOpened
+            props: { hostPlayerId: martinId, hostName: Martin, joinCode: joinCode, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+        then:
+          - v: Roster
+            props:
+              joinCode: joinCode
+              players: [hostMartin, playerNils]
+
+  # JoinGame keys on the minted joinCode from LobbyOpened. Failures are Result failure-track
+  # values (see docs/adr/006):
+  #   absent:    GameNotFound       — joinCode resolves to no open game (empty/unknown stream).
+  #   otherwise: GameAlreadyStarted — the game has started; the lobby no longer accepts joins.
+  #              GameAlreadyEnded   — the game is over.
+  #   x:         NameAlreadyTaken   — a name already present (incl. the host's, the first player).
+  ✍️ Join Game:
+    steps:
+      - a: 🧑‍🎓 Player /Join form
+      - c: JoinGame
+        props:
+          joinCode: Guid
+          playerName: string
+        during: lobby
+        otherwise: { started: GameAlreadyStarted, ended: GameAlreadyEnded }   # the lobby no longer accepts joins
+      - x: NameAlreadyTaken
+      - e: Game / PlayerJoined
+        props:
+          gameId: Guid
+          playerId: Guid
+          playerName: string
+          joinedAt: DateTimeOffset
+      - v: Roster
+    tests:
+      player can join lobby:
+        given:
+          - s: Game
+            props:
+              phase: lobby
+              joinCode: joinCode
+              players: [hostMartin]
+        when:
+          - c: JoinGame
+            props: { joinCode: joinCode, playerName: Nils }
+        then:
+          - e: Game / PlayerJoined
+            props: { playerId: minted, playerName: Nils, joinedAt: joinedAt }
+      cannot join nonexistent game:
+        given:
+          - s: Game
+        when:
+          - c: JoinGame
+            props: { joinCode: unknown, playerName: Nils }
+        then:
+          - x: GameNotFound
+      cannot join started game:
+        given:
+          - s: Game
+            props:
+              phase: started
+              joinCode: joinCode
+              players: [hostMartin, playerNils]
+        when:
+          - c: JoinGame
+            props: { joinCode: joinCode, playerName: Sven }
+        then:
+          - x: GameAlreadyStarted
+      cannot join with name already taken:
+        given:
+          - s: Game
+            props:
+              phase: lobby
+              joinCode: joinCode
+              players: [hostMartin, playerNils]
+        when:
+          - c: JoinGame
+            props: { joinCode: joinCode, playerName: Nils }
+        then:
+          - x: NameAlreadyTaken
+
+  # --- Play ----------------------------------------------------------------
+
+  # StartGame presents the first puzzle by index and STAMPS its startedAt (the clock starts).
+  # The Puzzle read-model resolves numbers + target from the folded state.
+  #   absent: GameNotFound     — gameId resolves to no open game (empty/unknown stream).
+  #   x:      NotEnoughPlayers — at least 2 players (host + >=1 join) are required to start.
+  ✍️ Start Game:
+    steps:
+      - a: 🧑‍🏫 host /Game lobby
+      - c: StartGame
+        props:
+          gameId: Guid
+        during: lobby
+        otherwise: { started: GameAlreadyStarted, ended: GameAlreadyEnded }   # start is a lobby decision: a replayed start must not rewind the game
+      - x: NotEnoughPlayers
+      - e: Game / GameStarted
+        props:
+          gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
+          firstRoundIndex: int (0..)
+          startedAt: DateTimeOffset   # the round-0 deadline anchor (deadline = startedAt + 60s)
+        enters: started
+      - v: Puzzle
+    tests:
+      game can be started:
+        given:
+          - s: Game
+            props:
+              phase: lobby
+              players: [hostMartin, playerNils]
+        when:
+          - c: StartGame
+            props: { gameId: gameId }
+        then:
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+      cannot start nonexistent game:
+        given:
+          - s: Game
+        when:
+          - c: StartGame
+            props: { gameId: unknown }
+        then:
+          - x: GameNotFound
+      cannot start without enough players:
+        given:
+          - s: Game
+            props:
+              phase: lobby
+              players: [hostMartin]
+        when:
+          - c: StartGame
+            props: { gameId: gameId }
+        then:
+          - x: NotEnoughPlayers
+      cannot start an already started game:
+        given:
+          - s: Game
+            props:
+              phase: started
+              players: [hostMartin, playerNils]
+        when:
+          - c: StartGame
+            props: { gameId: gameId }
+        then:
+          - x: GameAlreadyStarted
+      cannot start an ended game:
+        given:
+          - s: Game
+            props:
+              phase: ended
+              players: [hostMartin, playerNils]
+        when:
+          - c: StartGame
+            props: { gameId: gameId }
+        then:
+          - x: GameAlreadyEnded
+
+  👀 Puzzle:
+    steps:
+      - v: Puzzle
+        props:
+          gameId: Guid
+          roundIndex: int
+          totalRounds: int
+          numbers: int (1..)[]
+          target: int (1..)
+          deadline: DateTimeOffset   # = round.startedAt + 60s; the cosmetic client clock counts down to it
+    # Projection GT: given the puzzles loaded + game started, then the current puzzle resolved
+    # by index from the folded puzzles. The hidden sampleSolution is NOT shown — only at reveal.
+    tests:
+      current puzzle presented with tal, mål and progress:
+        given:
+          - e: Game / LobbyOpened
+            props: { hostPlayerId: martinId, hostName: Martin, puzzles: [puzzle0, puzzle1] }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+        then:
+          - v: Puzzle
+            props:
+              roundIndex: 0
+              totalRounds: 2
+              numbers: [10, 10]
+              target: 100
+              deadline: deadline
+
+  # --- Submitting ----------------------------------------------------------
+
+  # The host also plays: Martin (id0) submits through this same Player / slice, like Nils (id1).
+  # Each player submits ONE solution per round. The SERVER re-validates by replay (trust
+  # boundary) and rejects an illegal build. Failures are Result failure-track values
+  # (see docs/adr/006), never thrown:
+  #   absent:    GameNotFound    — gameId resolves to no game (empty/unknown stream).
+  #   otherwise: GameNotStarted  — still in the lobby; GameAlreadyEnded — the game is over.
+  # The gates of the body, in the order they answer (docs/adr/023):
+  #   x:      PlayerNotInGame    — playerId never joined this game.
+  #   x:      RoundAlreadyScored — the round named is already scored; submission is closed. It
+  #                                answers for ANY scored round of the set, an earlier one included.
+  #   x:      NotCurrentRound    — the round named is not the one being played: a later round, or
+  #                                an index outside the set.
+  #   x:      AlreadySubmitted   — this player already submitted this round.
+  #   x:      DeadlinePassed     — now is past this round's deadline + 3s grace; late submit.
+  #   x:      InvalidSolution    — replay fails (operand missing/reused, ÷ uneven, result not > 0,
+  #                                a sum or a product too large for an int, answerIndex out of
+  #                                range). Every value of a build is a positive integer an int
+  #                                holds, which is what `reachedValue: int (1..)` promises.
+  # SubmitSolution carries roundIndex; SolutionSubmitted stamps it back.
+  ✍️ Submit Solution:
+    steps:
+      - a: 🧑‍🎓 Player /Puzzle
+      - c: SubmitSolution
+        props:
+          gameId: Guid
+          playerId: Guid
+          roundIndex: int (0..)
+          solution: Solution      # the replayable build
+        during: started
+        otherwise: { lobby: GameNotStarted, ended: GameAlreadyEnded }   # solutions are taken only while the game runs (the shell sends roundIndex -1 from the lobby)
+      - x: PlayerNotInGame
+      - x: RoundAlreadyScored
+      - x: NotCurrentRound
+      - x: AlreadySubmitted
+      - x: DeadlinePassed
+      - x: InvalidSolution
+      - e: Game / SolutionSubmitted
+        props:
+          gameId: Guid
+          playerId: Guid
+          roundIndex: int (0..)
+          solution: Solution
+          submittedAt: DateTimeOffset
+      - v: Solution progress
+    # Decider-true GWT: given the folded State / Game props `decide` reads — the current round's
+    # solutions (AlreadySubmitted), scored flag (RoundAlreadyScored), startedAt (DeadlinePassed
+    # vs context.Now) — when SubmitSolution, then SolutionSubmitted | rejection. GameNotFound =
+    # empty stream. Solution fixtures (on puzzle0 = [10, 10], target 100):
+    #   solHit  = Solution { steps: [{ leftIndex: 0, op: mul, rightIndex: 1 }], answerIndex: 2 }  # 10×10=100 (exact)
+    #   solMiss = Solution { steps: [{ leftIndex: 0, op: add, rightIndex: 1 }], answerIndex: 2 }  # 10+10=20
+    #   solBad  = Solution { steps: [{ leftIndex: 0, op: sub, rightIndex: 1 }], answerIndex: 2 }  # 10−10=0, not > 0 -> invalid
+    # and on puzzleVast = [65536, 65536], target 131072 (tal the type allows and no generator deals):
+    #   solOverflow = Solution { steps: [{ leftIndex: 0, op: mul, rightIndex: 1 }], answerIndex: 2 }  # 65536×65536 does not fit an int -> invalid
+    tests:
+      solution submitted successfully:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Fresh   # context.Now is within the 60s window
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 0, solution: solHit }
+        then:
+          - e: Game / SolutionSubmitted
+            props: { playerId: nilsId, roundIndex: 0, solution: solHit, submittedAt: submittedAt }
+      cannot submit in nonexistent game:
+        given:
+          - s: Game
+        when:
+          - c: SubmitSolution
+            props: { gameId: unknown, playerId: nilsId, roundIndex: 0, solution: solHit }
+        then:
+          - x: GameNotFound
+      cannot submit before the game has started:
+        given:
+          - s: Game
+            props:
+              phase: lobby
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Fresh
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: -1, solution: solHit }   # -1 = the current round index before the start
+        then:
+          - x: GameNotStarted
+      invalid solution rejected:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Fresh
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 0, solution: solBad }   # 10−10=0, not a positive integer
+        then:
+          - x: InvalidSolution
+      a build whose product does not fit an int is an invalid solution:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - roundVastFresh
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 0, solution: solOverflow }
+        then:
+          - x: InvalidSolution
+      cannot submit twice on same round:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0NilsMiss
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 0, solution: solHit }
+        then:
+          - x: AlreadySubmitted
+      can submit within the grace window:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0JustExpired   # deadline passed 1s ago, inside the 3s grace
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 0, solution: solHit }
+        then:
+          - e: Game / SolutionSubmitted
+            props: { playerId: nilsId, roundIndex: 0, solution: solHit, submittedAt: submittedAt }
+      cannot submit after the deadline plus grace:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Expired   # context.Now > startedAtExpired + 60s + grace
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 0, solution: solHit }
+        then:
+          - x: DeadlinePassed
+      cannot submit to a scored round:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Scored
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: martinId, roundIndex: 0, solution: solHit }
+        then:
+          - x: RoundAlreadyScored
+      cannot submit as a non-member:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Fresh
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: svenId, roundIndex: 0, solution: solHit }   # Sven never joined
+        then:
+          - x: PlayerNotInGame
+      cannot submit to a round that is not the current one:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Fresh
+                - round1Fresh
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 1, solution: solHit }   # round 1 is in the set and not started yet
+        then:
+          - x: NotCurrentRound
+      cannot submit to a round outside the set:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Fresh
+                - round1Fresh
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 2, solution: solHit }   # a set of two has no round 2
+        then:
+          - x: NotCurrentRound
+      a late solution for an earlier round learns that it is scored:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 1
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Scored
+                - round1Fresh
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 0, solution: solHit }   # scored answers before not-current
+        then:
+          - x: RoundAlreadyScored
+      cannot submit in an ended game:
+        given:
+          - s: Game
+            props:
+              phase: ended
+              currentRoundIndex: 1
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Scores0And80
+                - round1Scores5And0
+        when:
+          - c: SubmitSolution
+            props: { gameId: gameId, playerId: nilsId, roundIndex: 1, solution: solHit }
+        then:
+          - x: GameAlreadyEnded
+
+  👀 Waiting For Others:
+    steps:
+      - v: Solution progress
+        props:
+          gameId: Guid
+          roundIndex: int
+          submittedPlayerIds: Guid[]
+          pendingPlayerIds: Guid[]
+    # Projection GT: given the current round received one solution, then the screen splits
+    # players into who has submitted vs who is still pending (derived from the round's solutions).
+    tests:
+      shows who has submitted and who is still pending:
+        given:
+          - e: Game / LobbyOpened
+            props: { hostPlayerId: martinId, hostName: Martin, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / SolutionSubmitted
+            props: { playerId: martinId, roundIndex: 0, solution: solMiss }
+        then:
+          - v: Solution progress
+            props:
+              roundIndex: 0
+              submittedPlayerIds: [martinId]
+              pendingPlayerIds: [nilsId]
+
+  # --- Reveal & scoring (System processor) ---------------------------------
+
+  # Minimal Todo read-model the score gear gates on. ONE row per round. Co-located play means
+  # only the CURRENT round receives input. The gear's readyToScore = allSolutionsIn OR the
+  # deadline has passed (now >= deadline + 3s grace) — the deadline column carries the pure
+  # anchor (startedAt + 60s; what the clock shows) and the gear compares it + grace to the
+  # clock. deadline is null before the round starts.
+  📋 Outstanding Solutions:
+    steps:
+      - v: Todo / Outstanding solutions
+        props:
+          gameId: Guid
+          rounds: OutstandingSolution[]   # one row per round
+    tests:
+      every round opens for every player when the game starts:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+        then:
+          - v: Todo / Outstanding solutions
+            props:
+              rounds:
+                - os0AllPending
+                - os1AllPending
+      a submitted solution checks off that player on its round:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / SolutionSubmitted
+            props: { playerId: martinId, roundIndex: 0, solution: solMiss }
+        then:
+          - v: Todo / Outstanding solutions
+            props:
+              rounds:
+                - os0NilsPending
+                - os1AllPending
+      a round shows all solutions in once every player has submitted:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / SolutionSubmitted
+            props: { playerId: martinId, roundIndex: 0, solution: solMiss }
+          - e: Game / SolutionSubmitted
+            props: { playerId: nilsId, roundIndex: 0, solution: solHit }
+        then:
+          - v: Todo / Outstanding solutions
+            props:
+              rounds:
+                - os0AllIn
+                - os1AllPending
+
+  # The score processor: once Outstanding solutions shows readyToScore (allSolutionsIn OR
+  # deadline + grace passed), the System scores the round. PURE distance-penalty resolver:
+  # replay each stored solution to its reachedValue, Δ = |reached − target|, roundScore =
+  # min(Δ, 100) — exact hit -> -10 (best, bonus). The score IS the raw distance ("5 ifrån =
+  # 5 poäng"), the same scale every round; a wild miss caps at 100. A player with NO
+  # submission has no reachedValue and scores 100 flat.
+  # Emits one PuzzleRevealed (once, surfacing the generator's sampleSolution)
+  # plus one RoundScored per player. LOWEST total wins.
+  # Extra fixtures (on puzzle800 = Puzzle { numbers: [500, 300, 20], target: 800, sampleSolution: solExact800 }):
+  #   solExact800 = Solution { steps: [{ leftIndex: 0, op: add, rightIndex: 1 }], answerIndex: 3 }  # 500+300=800 (exact)
+  #   sol780      = Solution { steps: [{ leftIndex: 0, op: add, rightIndex: 1 }, { leftIndex: 3, op: sub, rightIndex: 2 }], answerIndex: 4 }  # 500+300−20=780 (Δ20)
+  #   sol520      = Solution { steps: [{ leftIndex: 0, op: add, rightIndex: 2 }], answerIndex: 3 }  # 500+20=520 (Δ280)
+  # Failures are Result failure-track values (see docs/adr/006), never thrown:
+  # The gates of the body, in the order they answer (docs/adr/023):
+  #   x: RoundAlreadyScored  — the round named is already scored (guards a double fire).
+  #   x: NotCurrentRound     — the round named is not the one being played, or is outside the set.
+  #   x: NotReadyToScore     — a player is still pending AND the deadline has not passed.
+  # 'lowest total wins' is winner determination and lives on End Game, not here.
+  ✍️ Score Round:
+    steps:
+      - e: Game / SolutionSubmitted
+      - v: Todo / Outstanding solutions
+      - auto: ⚙️ System / Score round
+      - c: ScoreRound
+        props:
+          gameId: Guid
+          roundIndex: int (0..)
+        during: started
+        otherwise: { lobby: GameNotStarted, ended: GameAlreadyEnded }   # the gear runs only while the game does
+      - x: RoundAlreadyScored
+      - x: NotCurrentRound
+      - x: NotReadyToScore
+      - e: Game / PuzzleRevealed
+        props:
+          gameId: Guid
+          roundIndex: int (0..)
+          sampleSolution: Solution            # the generator's proof, surfaced from the hidden puzzle card
+      - e: Game / RoundScored       # one per player
+        props:
+          gameId: Guid
+          roundIndex: int (0..)
+          playerId: Guid
+          reachedValue: int (1..)?             # replay of that player's solution; none if no submission
+          roundScore: int (-10..100)           # min(Δ, 100); -10 if exact; 100 if none/invalid
+          totalScore: int                      # running sum over scored rounds
+      - v: Round scores
+    # Decider-true GWT: given the folded State / Game, when ScoreRound, then the events |
+    # rejection. allSolutionsIn is DERIVED: players == the current round's solutions keys.
+    # totalScore is the running sum of roundScores across scored rounds.
+    tests:
+      exact solution scores the bonus, a miss scores by distance:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0BothIn   # both in -> allSolutionsIn derived true
+                - round1Fresh
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 0 }
+        then:
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: sampleSol0 }
+          - e: Game / RoundScored
+            props: { playerId: martinId, reachedValue: 20, roundScore: 80, totalScore: 80 }   # Δ80 -> 80 (rå distans)
+          - e: Game / RoundScored
+            props: { playerId: nilsId, reachedValue: 100, roundScore: -10, totalScore: -10 }   # exact hit -> bonus
+      a non-submitter scores the worst once the deadline passes:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0MartinHitExpired   # nilsId pending; context.Now > deadline -> readyToScore
+                - round1Fresh
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 0 }
+        then:
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: sampleSol0 }
+          - e: Game / RoundScored
+            props: { playerId: martinId, reachedValue: 100, roundScore: -10, totalScore: -10 }   # exact hit -> bonus
+          - e: Game / RoundScored
+            props: { playerId: nilsId, reachedValue: null, roundScore: 100, totalScore: 100 }   # no submission -> worst
+      scores accumulate across rounds:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 1
+              players: [hostMartin, playerNils]
+              rounds:
+                # round0 already scored -> its roundScores are the source of the running total
+                - round0ScoredUnstarted
+                - round1BothIn
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 1 }
+        then:
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 1, sampleSolution: sampleSol1 }
+          - e: Game / RoundScored
+            props: { playerId: martinId, reachedValue: 100, roundScore: -10, totalScore: 70 }    # solHit 5×20=100 (exact); running 80 + (-10)
+          - e: Game / RoundScored
+            props: { playerId: nilsId, reachedValue: 25, roundScore: 75, totalScore: 65 }        # solMiss 5+20=25 on puzzle1; Δ75 -> 75; running -10 + 75
+      a close field scores its raw distance:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round800Close
+                - round1Fresh
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 0 }
+        then:
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: solExact800 }
+          - e: Game / RoundScored
+            props: { playerId: martinId, reachedValue: 780, roundScore: 20, totalScore: 20 }   # Δ20 -> rå distans
+          - e: Game / RoundScored
+            props: { playerId: nilsId, reachedValue: 800, roundScore: -10, totalScore: -10 }   # exact hit -> bonus
+      a wild miss caps at 100:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round800Wild
+                - round1Fresh
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 0 }
+        then:
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: solExact800 }
+          - e: Game / RoundScored
+            props: { playerId: martinId, reachedValue: 780, roundScore: 20, totalScore: 20 }   # Δ20 -> rå distans (opåverkad av nils miss)
+          - e: Game / RoundScored
+            props: { playerId: nilsId, reachedValue: 520, roundScore: 100, totalScore: 100 }   # Δ280 -> min-cappad 100
+      a non-submitter scores 100 beside a raw distance:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round800MartinOnly   # nilsId pending; context.Now > deadline -> readyToScore
+                - round1Fresh
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 0 }
+        then:
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: solExact800 }
+          - e: Game / RoundScored
+            props: { playerId: martinId, reachedValue: 780, roundScore: 20, totalScore: 20 }   # Δ20 -> rå distans
+          - e: Game / RoundScored
+            props: { playerId: nilsId, reachedValue: null, roundScore: 100, totalScore: 100 }                      # no submission -> worst
+      cannot score before ready:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0MartinHitOnly   # nilsId pending AND context.Now within the window
+                - round1Fresh
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 0 }
+        then:
+          - x: NotReadyToScore
+      cannot score an already-scored round:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Scored   # double fire guarded
+                - round1Fresh
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 0 }
+        then:
+          - x: RoundAlreadyScored
+      cannot score a round that is not the current one:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0MartinHitOnly
+                - round1BothIn
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 1 }   # every solution of round 1 is in, and it is still not the round being played
+        then:
+          - x: NotCurrentRound
+      cannot score a round outside the set:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0BothIn
+                - round1Fresh
+        when:
+          - c: ScoreRound
+            props: { gameId: gameId, roundIndex: 2 }
+        then:
+          - x: NotCurrentRound
+
+  👀 Round Results:
+    steps:
+      - v: Round scores
+        props:
+          gameId: Guid
+          roundIndex: int
+          target: int (1..)                # from the folded puzzle card
+          sampleSolution: Solution          # from PuzzleRevealed
+          playerResults: PlayerResult[]     # from per-player RoundScored
+    # Projection GT: given the round scored (reveal + one RoundScored per player), then the
+    # results screen shows the target, the sample solution and each player's reached value +
+    # round score + running total.
+    tests:
+      reveals the target, sample solution and per-player result once scored:
+        given:
+          - e: Game / LobbyOpened
+            props: { hostPlayerId: martinId, hostName: Martin, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / SolutionSubmitted
+            props: { playerId: martinId, roundIndex: 0, solution: solMiss }
+          - e: Game / SolutionSubmitted
+            props: { playerId: nilsId, roundIndex: 0, solution: solHit }
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: sampleSol0 }
+          - e: Game / RoundScored
+            props: { roundIndex: 0, playerId: martinId, reachedValue: 20, roundScore: 80, totalScore: 80 }
+          - e: Game / RoundScored
+            props: { roundIndex: 0, playerId: nilsId, reachedValue: 100, roundScore: -10, totalScore: -10 }
+        then:
+          - v: Round scores
+            props:
+              roundIndex: 0
+              target: 100
+              sampleSolution: sampleSol0
+              playerResults:
+                - prMartin
+                - prNils
+
+  # --- Progression (System processor) --------------------------------------
+
+  # Minimal Todo read-model the progression processors gate on. The whole set is on the stream
+  # (LobbyOpened carries puzzles), so totalRounds = puzzles.Count and resolvedRoundCount /
+  # hasNextPuzzle are projected as each round is scored. hasNextPuzzle is the gate: true ->
+  # ⚙️ Next puzzle, false -> ⚙️ End game (mutually exclusive). SEPARATE from State / Game.
+  📋 Game Progress:
+    steps:
+      - v: Todo / Game progress
+        props:
+          gameId: Guid
+          roundIndex: int
+          totalRounds: int
+          resolvedRoundCount: int
+          hasNextPuzzle: bool
+    tests:
+      progress shows a next puzzle while rounds remain:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: sampleSol0 }
+        then:
+          - v: Todo / Game progress
+            props: { roundIndex: 0, totalRounds: 2, resolvedRoundCount: 1, hasNextPuzzle: true }
+      progress shows no next puzzle once the last is scored:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: sampleSol0 }
+          - e: Game / NextPuzzleStarted
+            props: { roundIndex: 1, startedAt: startedAt }
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 1, sampleSolution: sampleSol1 }
+        then:
+          - v: Todo / Game progress
+            props: { roundIndex: 1, totalRounds: 2, resolvedRoundCount: 2, hasNextPuzzle: false }
+
+  # Fires when Game progress shows hasNextPuzzle. Presents the next puzzle by index and STAMPS
+  # its startedAt (the next round's clock starts). The gate is the body's own as well
+  # (docs/adr/023), so the command is refused when sent out of turn:
+  #   x: RoundNotScored — the current round is not scored yet.
+  #   x: NoNextPuzzle   — the current round is the last one (End Game is what follows).
+  ✍️ Ask Next Puzzle:
+    steps:
+      - e: Game / PuzzleRevealed
+      - v: Todo / Game progress
+      - a: 🧑‍🏫 host /Round scores
+      - c: AskNextPuzzle
+        props:
+          gameId: Guid
+        during: started
+        otherwise: { lobby: GameNotStarted, ended: GameAlreadyEnded }
+      - x: RoundNotScored
+      - x: NoNextPuzzle
+      - e: Game / NextPuzzleStarted
+        props:
+          gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
+          roundIndex: int (1..)       # the round after the current one: never the first
+          startedAt: DateTimeOffset   # the next round's deadline anchor
+      - v: Puzzle
+    # Decider-true GWT: given the folded State / Game (current round scored, another remains —
+    # hasNextPuzzle derived true), when AskNextPuzzle, then NextPuzzleStarted at the next index.
+    tests:
+      next puzzle presented when one remains:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              rounds:
+                - round0ScoredUnstarted
+                - round1Fresh
+        when:
+          - c: AskNextPuzzle
+            props: { gameId: gameId }
+        then:
+          - e: Game / NextPuzzleStarted
+            props: { roundIndex: 1, startedAt: startedAt }
+      cannot ask the next puzzle before the current round is scored:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              rounds:
+                - round0BothIn
+                - round1Fresh
+        when:
+          - c: AskNextPuzzle
+            props: { gameId: gameId }
+        then:
+          - x: RoundNotScored
+      cannot ask the next puzzle after the last round:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 1
+              rounds:
+                - round0Scores0And80
+                - round1Scores5And0
+        when:
+          - c: AskNextPuzzle
+            props: { gameId: gameId }
+        then:
+          - x: NoNextPuzzle
+
+  # --- End (System processor) ----------------------------------------------
+
+  # Fires when Game progress shows NOT hasNextPuzzle (mutually exclusive with Ask Next Puzzle;
+  # both react to PuzzleRevealed and the gate decides which fires). Computes the final
+  # scoreboard from each player's DERIVED totalScore; winnerIds = ALL players tied at the
+  # LOWEST total (LOWEST wins — like MEM, the OPPOSITE of BlindBudet; ties share the win).
+  ✍️ End Game:
+    steps:
+      - e: Game / PuzzleRevealed
+      - v: Todo / Game progress
+      - a: 🧑‍🏫 host /Round scores
+      - c: EndGame
+        props:
+          gameId: Guid
+        during: started
+        otherwise: { lobby: GameNotStarted, ended: GameAlreadyEnded }   # a game ends once, and only a started one
+      - x: RoundsRemain
+      - e: Game / GameEnded
+        props:
+          gameId: Guid
+          hostPlayerId: Guid              # the actor: em-actor-identity (<role>Id, role host)
+          finalScoreboard: ScoreboardEntry[]
+          winnerIds: Guid[]                     # all players tied at the LOWEST total
+          endedAt: DateTimeOffset
+        enters: ended
+      - v: Scoreboard
+    # Decider-true GWT: given the folded State / Game (all rounds scored, none left -> hasNextPuzzle
+    # derived false), when EndGame, then GameEnded with the scoreboard and the LOWEST-total
+    # winner(s). x: RoundsRemain while a round is left to play: the current one is not scored, or
+    # another follows it. End Game / Ask Next Puzzle are mutually exclusive by the body's own
+    # gates (docs/adr/023), as they were by the hasNextPuzzle gate of the processor.
+    tests:
+      lowest score wins:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 1
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Scores0And80
+                - round1Scores5And0
+        when:
+          - c: EndGame
+            props: { gameId: gameId }
+        then:
+          - e: Game / GameEnded
+            props:
+              finalScoreboard:
+                - sbMartin5
+                - sbNils80
+              winnerIds: [martinId]   # martin lowest total (5 < 80)
+              endedAt: endedAt
+      tied lowest totals share the win:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 1
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Scores10Each
+                - round1Scores5Each
+        when:
+          - c: EndGame
+            props: { gameId: gameId }
+        then:
+          - e: Game / GameEnded
+            props:
+              finalScoreboard:
+                - sbMartin15
+                - sbNils15
+              winnerIds: [martinId, nilsId]   # equal lowest total -> shared win
+              endedAt: endedAt
+      cannot end while rounds remain:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Scored
+                - round1Fresh
+        when:
+          - c: EndGame
+            props: { gameId: gameId }
+        then:
+          - x: RoundsRemain
+      cannot end before the last round is scored:
+        given:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 1
+              players: [hostMartin, playerNils]
+              rounds:
+                - round0Scored
+                - round1BothIn
+        when:
+          - c: EndGame
+            props: { gameId: gameId }
+        then:
+          - x: RoundsRemain
+
+  👀 Final Standings:
+    steps:
+      - v: Scoreboard
+        props:
+          gameId: Guid
+          finalScoreboard: ScoreboardEntry[]
+          winnerIds: Guid[]   # all players tied at the LOWEST total
+    # Projection GT: GameEnded already carries the computed scoreboard + winnerIds (LOWEST total
+    # wins; ties share), so the final screen projects them straight through.
+    tests:
+      shows the final scoreboard and winner:
+        given:
+          - e: Game / GameEnded
+            props:
+              finalScoreboard:
+                - sbMartin5
+                - sbNils80
+              winnerIds: [martinId]
+              endedAt: endedAt
+        then:
+          - v: Scoreboard
+            props:
+              finalScoreboard:
+                - sbMartin5
+                - sbNils80
+              winnerIds: [martinId]
+
+  # --- Decision model (decider State) — APPENDIX, not a timeline step ------
+
+  # Placed LAST on purpose: the slices above read top-to-bottom as the story
+  # (catalog -> lobby -> join -> start -> submit -> score -> next -> end). This box is NOT a
+  # moment in that timeline — it is the folded TankState the decider's `decide` reads,
+  # referenced by the Given of every command/processor slice above. State / Game is the SINGLE
+  # decision model (one Decider per game, one State). A GWT case asserts only the props its
+  # `decide` actually reads.
+  #
+  # The game loads the WHOLE set up front (rounds: PuzzleRound[]) and players' solutions fold
+  # into each round as they arrive — one cohesive structure. A PuzzleRound is the immutable
+  # puzzle card plus how it is being solved. Progress/pending/totals are DERIVED from rounds +
+  # players, so the fold keeps a single source of truth and no redundant flags.
+  #
+  # PuzzleRound fixtures (puzzle = a Puzzle fixture; solutions/reachedValues/roundScores are maps
+  # keyed by playerId). Tests reference rounds by fixture name (round0Fresh, round0Scored, …);
+  # each fixture is a named PuzzleRound, e.g.
+  # round0MartinHitOnly = { puzzle: puzzle0, startedAt: startedAt, solutions: { martinId: solHit }, scored: false }.
+  #
+  # Player fixtures (Player: see `types:`), reused by the
+  # Join / Start / Submit GWTs:
+  #   hostMartin = { playerId: martinId, name: Martin, isHost: true }
+  #   playerNils = { playerId: nilsId,   name: Nils,   isHost: false }
+  #   playerSven = { playerId: svenId,   name: Sven,   isHost: false }
+  #
+  # Timestamp fixtures:
+  #   startedAt            = a round start within the 60s window relative to context.Now
+  #   startedAtJustExpired = a round start whose deadline passed 1s ago — inside the 3s grace
+  #   startedAtExpired     = a round start whose deadline + grace is BEFORE context.Now
+  👀 Decision Model:
+    steps:
+      - s: Game
+        absent: GameNotFound
+        props:
+          gameId: Guid
+          joinCode: Guid
+          phase: TankPhase
+          hostPlayerId: Guid
+          players: Player[]
+          currentRoundIndex: int (-1..) = -1   # -1 until the game starts: the lobby has no current round
+          rounds: PuzzleRound[]                # the fixed set loaded up front + how each is being solved
+          finalScoreboard: ScoreboardEntry[]   # folded from GameEnded (empty before)
+          winnerIds: Guid[]                    # folded from GameEnded (empty before)
+          # DERIVED (computed, NOT stored — single source of truth in rounds + players):
+          #   pendingPlayerIds(i)   = players.Keys − rounds[i].solutions.Keys
+          #   allSolutionsIn(i)     = pendingPlayerIds(i) is empty
+          #   deadline(i)           = rounds[i].startedAt + 60s (null if not started)
+          #   deadlinePassed(i,now) = rounds[i].startedAt is set AND now >= deadline(i) + 3s grace
+          #   readyToScore(i,now)   = allSolutionsIn(i) OR deadlinePassed(i,now)
+          #   inDeck(i)             = 0 <= i < rounds.Count
+          #   isCurrent(i)          = i == currentRoundIndex AND inDeck(i)
+          #   isPlayer(p)           = p is the playerId of one of players
+          #   isScored(i)           = inDeck(i) AND rounds[i].scored
+          #   currentRoundScored    = isScored(currentRoundIndex)
+          #   hasNextPuzzle         = currentRoundIndex + 1 < rounds.Count
+          #   totalScore(p)         = Σ over scored rounds of roundScores[p]
+        # Functions of the state that a predicate below may read. Their bodies are hand-written
+        # (members of TankState), so an invariant that stands on one is independent of the
+        # bodies in its logic and not in its vocabulary. solutionReplays(i, p): the solution
+        # player p holds for round i replays to a value on that round's puzzle (the validator).
+        derived:
+          totalScore: Guid -> int
+          solutionReplays: int, Guid -> bool
+        # INVARIANTS (docs/adr/028; specs/CLAUDE.md, "Invariants"). What must never happen, in
+        # every state an accepted decision leaves behind. The scenarios above show that a thing
+        # can happen; each sentence below is checked on every state of the generated random
+        # histories (Histories.g.cs), and one that no state exercised fails the run like a
+        # broken one. `during:` lists the positions it speaks of; without it, every phase.
+        invariants:
+          # --- the roster ---
+          names in the roster are unique:
+            holds: all p in players, count(q in players where q.name == p.name) == 1
+          # NOT DECLARED, the owner's call: "player ids are unique"
+          #   (all p in players, count(q in players where q.playerId == p.playerId) == 1).
+          # It holds exactly when the context mints distinct ids. The decider trusts its context
+          # for that (docs/adr/023) and the id source of the random histories repeats an id 1
+          # time in 100, so the sentence was red on its first run (5 of 400 histories). Whether
+          # a join is refused or the context trusted is a product question; until it is
+          # answered the sentence would be a statement about the test's seam. What two players
+          # with one id do today is pinned in ContextEdgeTests.
+          there is exactly one host, and it is the host player:
+            holds:
+              - count(p in players where p.isHost) == 1
+              - all p in players where p.isHost, p.playerId == hostPlayerId
+          a game that has started has at least two players:
+            during: [started, ended]
+            holds: count(players) >= 2
+          # --- the set, and where the game is in it ---
+          a game has a puzzle to play:
+            holds: count(rounds) >= 1
+          the lobby has no current round:
+            during: lobby
+            holds: currentRoundIndex == -1
+          once a game has started, the current round is a round of the set:
+            during: [started, ended]
+            holds: 0 <= currentRoundIndex < count(rounds)
+          every round before the current one is scored:
+            holds: all r at i in rounds where i < currentRoundIndex, r.scored
+          a round after the current one is untouched:
+            holds: all r at i in rounds where i > currentRoundIndex, r.startedAt is none and r.solutions is empty and not r.scored
+          every round up to the current one has started:
+            holds: all r at i in rounds where i <= currentRoundIndex, r.startedAt is set
+          an ended game has scored every round:
+            during: ended
+            holds: all r in rounds, r.scored
+          # --- who holds what, and when ---
+          whoever holds a solution is a player:
+            holds: all r in rounds, all (p, _) in r.solutions, any q in players, q.playerId == p
+          every stored solution replays to a value on its puzzle:
+            holds: all r at i in rounds, all (p, _) in r.solutions, solutionReplays(i, p)
+          a scored round shows the sample solution and holds a score for every player:
+            holds:
+              - all r in rounds where r.scored, r.sampleSolution is set
+              - all r in rounds where r.scored, all q in players, q.playerId in r.roundScores
+              - all r in rounds where not r.scored, r.sampleSolution is none and r.reachedValues is empty and r.roundScores is empty
+          a reached value is held for exactly those who submitted:
+            holds:
+              - all r in rounds where r.scored, all (p, _) in r.solutions, p in r.reachedValues
+              - all r in rounds, all (p, _) in r.reachedValues, p in r.solutions
+          # --- the score: the distance to the target, an exact hit is the bonus ---
+          a round score is minus ten or within one to a hundred:
+            holds: all r in rounds, all (_, v) in r.roundScores, v == -10 or 1 <= v <= 100
+          an exact hit scores minus ten, and nothing else does:
+            holds:
+              - all r in rounds, all (p, v) in r.reachedValues where v == r.puzzle.target, all (q, s) in r.roundScores where q == p, s == -10
+              - all r in rounds, all (p, v) in r.reachedValues where v != r.puzzle.target, all (q, s) in r.roundScores where q == p, 1 <= s <= 100
+          a player who submitted nothing scores exactly a hundred:
+            holds: all r in rounds where r.scored, all (p, v) in r.roundScores where p not in r.solutions, v == 100
+          # --- the end: LOWEST total wins, ties share ---
+          nothing is on the scoreboard before the game ends:
+            during: [lobby, started]
+            holds: finalScoreboard is empty and winnerIds is empty
+          the winners are exactly the players at the lowest total, and there is one:
+            during: ended
+            holds:
+              - count(winnerIds) > 0
+              - all w in winnerIds, any p in players, p.playerId == w
+              - all p in players where p.playerId in winnerIds, all q in players, totalScore(p.playerId) <= totalScore(q.playerId)
+              - all p in players where p.playerId not in winnerIds, any q in players, totalScore(q.playerId) < totalScore(p.playerId)
+          the final scoreboard lists every player once, with their name and total:
+            during: ended
+            holds:
+              - count(finalScoreboard) == count(players)
+              - all p in players, count(e in finalScoreboard where e.playerId == p.playerId and e.playerName == p.name and e.totalScore == totalScore(p.playerId)) == 1
+    tests:
+      state folds a submitted solution into the decision model:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / SolutionSubmitted
+            props: { playerId: martinId, roundIndex: 0, solution: solMiss }
+        then:
+          - s: Game
+            props:
+              phase: started
+              hostPlayerId: martinId
+              currentRoundIndex: 0
+              rounds:
+                - round0MartinMiss   # nilsId still pending (derived)
+                - round1Fresh
+      scoring a round folds the reveal and scores into that round:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / SolutionSubmitted
+            props: { playerId: martinId, roundIndex: 0, solution: solMiss }
+          - e: Game / SolutionSubmitted
+            props: { playerId: nilsId, roundIndex: 0, solution: solHit }
+          - e: Game / PuzzleRevealed
+            props: { roundIndex: 0, sampleSolution: sampleSol0 }
+          - e: Game / RoundScored
+            props: { roundIndex: 0, playerId: martinId, reachedValue: 20, roundScore: 80, totalScore: 80 }
+          - e: Game / RoundScored
+            props: { roundIndex: 0, playerId: nilsId, reachedValue: 100, roundScore: -10, totalScore: -10 }
+        then:
+          - s: Game
+            props:
+              phase: started
+              currentRoundIndex: 0   # scoring does not advance; AskNextPuzzle does
+              rounds:
+                # round0 fully scored: reveal + per-player reached/scores folded in
+                - round0Scored
+                - round1Fresh
+
+      # --- Dialect folds (RFC emlang-0002 §3): every pinned phase and every emitted event
+      # type is produced by a fold of this decision model, so the append condition covers it.
+      an opened game waits in the lobby:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+        then:
+          - s: Game
+            props: { phase: lobby, hostPlayerId: martinId }
+      the next round advances the current index:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / NextPuzzleStarted
+            props: { roundIndex: 1, startedAt: startedAt }
+        then:
+          - s: Game
+            props: { phase: started, currentRoundIndex: 1 }
+      an ended game rests in its terminal phase:
+        given:
+          - e: Game / LobbyOpened
+            props: { joinCode: joinCode, hostPlayerId: martinId, puzzles: [puzzle0, puzzle1] }
+          - e: Game / PlayerJoined
+            props: { playerId: nilsId, playerName: Nils }
+          - e: Game / GameStarted
+            props: { firstRoundIndex: 0, startedAt: startedAt }
+          - e: Game / GameEnded
+            props: { winnerIds: [martinId], endedAt: endedAt }
+        then:
+          - s: Game
+            props: { phase: ended }

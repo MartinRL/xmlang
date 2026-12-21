@@ -32,18 +32,31 @@
 #   discarded (from draft only, irreversible)          voided ◀── Void (approved|scheduled, irreversible,
 #   onHold  ◀─── Hold (submitted|approved) ─── Release ─▶ back to heldFromPhase      + compensating LiabilityReversed)
 #
+# The lifecycle is DECLARED (2026-12-20), not left to the scenarios: every command says in
+# which positions it is taken (`during:`) and what answers elsewhere (`otherwise:`), every
+# event that moves the invoice says where to (`enters:`), and each model says what answers
+# while it does not exist (`absent:`). `em matrix` prints the 160 cells of State / Invoice.
+# Supplier has no `phase` prop, so its positions are absent and present, and a command that
+# says nothing is taken in present. Where the document did not say which rejection answers,
+# a choice was made and marked `# DECISION:`.
+#
 # Optimistic locking: every editing command carries expectedVersion; State carries version;
 # mismatch → x: ConcurrentEdit. Per-viewer guards: x: CannotApproveOwnInvoice (approver ==
 # createdBy), x: ExceedsApprovalLimit (amount > the approver's limit, resolved via an
 # ApproverContext dependency, same pattern as BlindBudet's GameContext).
 #
-# Prop types (intended C# types):
-#   ids                    Guid          (supplierId, invoiceId, paymentRunId, userIds)
-#   money                  decimal       (amount, cashBalance — currency is per invoice: currency: string ISO-4217)
-#   dates                  DateOnly      (invoiceDate, dueDate, paymentDate, runDate)
-#   timestamps (*At)       DateTimeOffset
-#   version                int           (monotonic per stream; expectedVersion on commands)
-#   reason                 string        (MANDATORY on Reject / Hold / Void / ReversePayment — x: ReasonRequired when empty)
+# Props are TYPED (2026-12-20): every prop in `steps` is one annotation in the closed type
+# grammar, and the enums and records are declared once, in the root `types:` section below.
+# A range on a command prop is the domain the business expects (a value outside it can
+# arrive, and the body answers with a rejection); on an event prop, a state prop or a field of
+# a record they hold it is a law. `reason` is `string` and MANDATORY on Reject / Hold / Void /
+# ReversePayment (x: ReasonRequired when empty). Money is `decimal`; the currency is per
+# invoice (`currency: string`, ISO-4217). Where the typing forced a choice the document had
+# not made, it is marked `# DECISION:`.
+#
+# The Invoice model declares three INVARIANTS on its state element: what must hold of every
+# invoice after every accepted decision. The rest of what was ever asked of this model is not
+# a predicate over one state; the comment there says where each such rule lives instead.
 #
 # Fixtures referenced by name in tests (resolve to Fixtures.* in generated SpecTests):
 #   supplierAcme        = active supplier { supplierId: acmeId, supplierNumber: S-1001, name: Acme AB }
@@ -51,6 +64,76 @@
 #   clerkAnna = annaId (Clerk) · approverBo = boId (limit 50000) · approverCarl = carlId (limit 500000)
 #   controllerDina = dinaId · adminErik = erikId
 #   line1 = InvoiceLine { description: Consulting, quantity: 10, unitPrice: 1000, vatRate: 25 }
+
+types:
+  InvoicePhase: draft | submitted | onHold | approved | rejected | scheduled | paid | voided | discarded
+  SupplierStatus: active | inactive
+
+  InvoiceLine: { description: string, quantity: decimal, unitPrice: decimal, vatRate: decimal (0..100) }
+
+  # Rows of the screens. A row is a record of its own: it is what a list shows, not the model.
+  SupplierRow: { supplierId: Guid, supplierNumber: string, name: string, status: SupplierStatus, openInvoiceCount: int (0..) }
+  # DECISION: `InvoiceRow` was one name with two shapes (the supplier's open invoices, and the
+  # invoice list). A name has one shape, so the first became OpenInvoiceRow. Neither had a
+  # field type; these are chosen from the props of the same name on the events and the state.
+  OpenInvoiceRow:
+    invoiceId: Guid
+    invoiceNumber: string
+    amount: decimal
+    phase: InvoicePhase
+    dueDate: DateOnly?
+  InvoiceRow:
+    invoiceId: Guid
+    invoiceNumber: string
+    supplierName: string
+    totalAmount: decimal
+    currency: string
+    dueDate: DateOnly?
+    phase: InvoicePhase
+    createdBy: Guid
+    updatedAt: DateTimeOffset
+  ApprovalRow:
+    invoiceId: Guid
+    invoiceNumber: string
+    supplierName: string
+    totalAmount: decimal
+    currency: string
+    dueDate: DateOnly
+    submittedAt: DateTimeOffset
+    submittedBy: Guid
+    waitingDays: int (0..)
+  BulkResult:
+    approvedCount: int (0..)
+    skipped: SkippedInvoice[]
+  # DECISION: SkippedInvoice was named and defined nowhere. A selected invoice is skipped by
+  # one rejection of ApproveInvoice (own invoice, over the limit, not submitted), so the row is
+  # the invoice and the name of that rejection.
+  SkippedInvoice: { invoiceId: Guid, rejection: string }
+  OutstandingCounts:
+    drafts: int (0..)
+    rejected: int (0..)
+    awaitingApproval: int (0..)
+    approvedUnscheduled: int (0..)
+    overdue: int (0..)
+    onHold: int (0..)
+  OutflowBucket: { weekStart: DateOnly, amount: decimal, currency: string, invoiceCount: int (0..) }
+  AccountOutflow: { bankAccountId: Guid, scheduledAmount: decimal }
+  AuditEntry:
+    at: DateTimeOffset
+    actor: Guid
+    eventType: string
+    summary: string
+    reason: string?
+
+  # Rows of the processor read-models and of the payment run.
+  DuePayment: { invoiceId: Guid, bankAccountId: Guid, amount: decimal, currency: string, paymentDate: DateOnly }
+  ExecutedPayment: { invoiceId: Guid, bankAccountId: Guid, amount: decimal, currency: string, bankReference: string }
+  PaymentRunRow: { paymentRunId: Guid, runDate: DateOnly, paymentCount: int (0..), totalAmount: decimal, executedAt: DateTimeOffset }
+  StaleApproval:
+    invoiceId: Guid
+    submittedAt: DateTimeOffset
+    waitingDays: int (0..)
+    lastRemindedAt: DateTimeOffset?
 
 slices:
 
@@ -60,7 +143,7 @@ slices:
     steps:
       - v: Supplier list
         props:
-          suppliers: SupplierRow[]      # { supplierId: Guid, supplierNumber: string, name: string, status: SupplierStatus (active|inactive), openInvoiceCount: int }
+          suppliers: SupplierRow[]
           query: string                 # free-text filter (number, name)
           statusFilter: SupplierStatus? # null = all
     tests:
@@ -88,7 +171,9 @@ slices:
           name: string
           vatNumber: string
           bankAccount: string          # IBAN
-          paymentTermsDays: int
+          paymentTermsDays: int (0..)
+        during: absent
+        otherwise: DuplicateSupplierNumber
       - x: DuplicateSupplierNumber
       - x: InvalidBankAccount
       - e: Supplier / SupplierCreated
@@ -98,7 +183,7 @@ slices:
           name: string
           vatNumber: string
           bankAccount: string
-          paymentTermsDays: int
+          paymentTermsDays: int (0..)
           createdBy: Guid
           createdAt: DateTimeOffset
       - v: Supplier details
@@ -137,11 +222,11 @@ slices:
       - c: UpdateSupplier
         props:
           supplierId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           name: string
           vatNumber: string
           bankAccount: string
-          paymentTermsDays: int
+          paymentTermsDays: int (0..)
       - x: SupplierNotFound
       - x: ConcurrentEdit
       - x: InvalidBankAccount
@@ -151,7 +236,7 @@ slices:
           name: string
           vatNumber: string
           bankAccount: string
-          paymentTermsDays: int
+          paymentTermsDays: int (0..)
           updatedBy: Guid
           updatedAt: DateTimeOffset
       - v: Supplier details
@@ -192,7 +277,7 @@ slices:
       - c: DeactivateSupplier
         props:
           supplierId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           reason: string
       - x: SupplierNotFound
       - x: ConcurrentEdit
@@ -241,7 +326,7 @@ slices:
       - c: ReactivateSupplier
         props:
           supplierId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
       - x: SupplierNotFound
       - x: ConcurrentEdit
       - x: SupplierAlreadyActive
@@ -272,10 +357,10 @@ slices:
           name: string
           vatNumber: string
           bankAccount: string
-          paymentTermsDays: int
-          status: SupplierStatus (active|inactive)
-          version: int
-          openInvoices: InvoiceRow[]    # this supplier's unpaid, unvoided invoices { invoiceId, invoiceNumber, amount, phase, dueDate }
+          paymentTermsDays: int (0..)
+          status: SupplierStatus
+          version: int (0..)
+          openInvoices: OpenInvoiceRow[]   # this supplier's unpaid, unvoided invoices
     tests:
       details fold create and update:
         given:
@@ -300,11 +385,17 @@ slices:
           supplierId: Guid
           invoiceNumber: string         # the supplier's own number
           invoiceDate: DateOnly
-          dueDate: DateOnly
+          # DECISION: a draft may have no due date: SubmitInvoice answers InvoiceIncomplete for
+          # a "missing due date". So it is optional wherever a draft is written, folded or shown.
+          dueDate: DateOnly?
           currency: string
-          lines: InvoiceLine[]          # { description: string, quantity: decimal, unitPrice: decimal, vatRate: decimal }
+          lines: InvoiceLine[]
           costCenter: string
           attachmentIds: Guid[]
+        # DECISION: the slice names no rejection for drafting an invoice that already exists.
+        # A draft is where an invoice begins, so every other position refuses, by a name of its own.
+        during: absent
+        otherwise: InvoiceAlreadyExists
       - x: SupplierNotFound
       - x: SupplierInactive
       - e: Invoice / InvoiceDrafted
@@ -313,13 +404,14 @@ slices:
           supplierId: Guid
           invoiceNumber: string
           invoiceDate: DateOnly
-          dueDate: DateOnly
+          dueDate: DateOnly?
           currency: string
           lines: InvoiceLine[]
           costCenter: string
           attachmentIds: Guid[]
           draftedBy: Guid
           createdAt: DateTimeOffset
+        enters: draft
       - v: Invoice details
     tests:
       draft can be saved for an active supplier:
@@ -350,14 +442,16 @@ slices:
       - c: EditDraft
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           invoiceNumber: string
           invoiceDate: DateOnly
-          dueDate: DateOnly
+          dueDate: DateOnly?
           currency: string
           lines: InvoiceLine[]
           costCenter: string
           attachmentIds: Guid[]
+        during: draft
+        otherwise: InvoiceNotDraft
       - x: InvoiceNotFound
       - x: InvoiceNotDraft
       - x: ConcurrentEdit
@@ -366,7 +460,7 @@ slices:
           invoiceId: Guid
           invoiceNumber: string
           invoiceDate: DateOnly
-          dueDate: DateOnly
+          dueDate: DateOnly?
           currency: string
           lines: InvoiceLine[]
           costCenter: string
@@ -411,7 +505,9 @@ slices:
       - c: DiscardDraft
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
+        during: draft
+        otherwise: InvoiceNotDraft
       - x: InvoiceNotFound
       - x: InvoiceNotDraft
       - x: ConcurrentEdit
@@ -420,6 +516,7 @@ slices:
           invoiceId: Guid
           discardedBy: Guid
           discardedAt: DateTimeOffset
+        enters: discarded
       - v: Invoice list
     tests:
       draft can be discarded:
@@ -449,7 +546,9 @@ slices:
       - c: SubmitInvoice
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
+        during: draft
+        otherwise: InvoiceNotDraft
       - x: InvoiceNotFound
       - x: InvoiceNotDraft
       - x: ConcurrentEdit
@@ -458,9 +557,10 @@ slices:
       - e: Invoice / InvoiceSubmitted
         props:
           invoiceId: Guid
-          totalAmount: decimal
+          totalAmount: decimal (0..)
           submittedBy: Guid
           submittedAt: DateTimeOffset
+        enters: submitted
       - v: Invoice details
     tests:
       complete draft can be submitted:
@@ -499,7 +599,9 @@ slices:
       - c: WithdrawSubmission
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
+        during: submitted
+        otherwise: InvoiceNotSubmitted
       - x: InvoiceNotFound
       - x: InvoiceNotSubmitted
       - x: ConcurrentEdit
@@ -508,6 +610,7 @@ slices:
           invoiceId: Guid
           withdrawnBy: Guid
           withdrawnAt: DateTimeOffset
+        enters: draft
       - v: Invoice details
     tests:
       submitted invoice can be withdrawn back to draft:
@@ -537,7 +640,9 @@ slices:
       - c: ReopenInvoice
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
+        during: rejected
+        otherwise: InvoiceNotRejected
       - x: InvoiceNotFound
       - x: InvoiceNotRejected
       - x: ConcurrentEdit
@@ -546,6 +651,7 @@ slices:
           invoiceId: Guid
           reopenedBy: Guid
           reopenedAt: DateTimeOffset
+        enters: draft
       - v: Invoice details
     tests:
       rejected invoice can be reopened as draft:
@@ -569,8 +675,10 @@ slices:
       - c: ApproveInvoice
         props:
           invoiceId: Guid
-          expectedVersion: int
-          comment: string               # OPTIONAL on approve
+          expectedVersion: int (0..)
+          comment: string?              # optional on approve
+        during: submitted
+        otherwise: InvoiceNotSubmitted
       - x: InvoiceNotFound
       - x: InvoiceNotSubmitted
       - x: ConcurrentEdit
@@ -580,8 +688,9 @@ slices:
         props:
           invoiceId: Guid
           approvedBy: Guid
-          comment: string
+          comment: string?
           approvedAt: DateTimeOffset
+        enters: approved
       - v: Approval queue
     tests:
       submitted invoice within limit can be approved:
@@ -629,8 +738,10 @@ slices:
       - c: RejectInvoice
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           reason: string                # MANDATORY
+        during: submitted
+        otherwise: InvoiceNotSubmitted
       - x: InvoiceNotFound
       - x: InvoiceNotSubmitted
       - x: ConcurrentEdit
@@ -642,6 +753,7 @@ slices:
           rejectedBy: Guid
           reason: string
           rejectedAt: DateTimeOffset
+        enters: rejected
       - v: Approval queue
     tests:
       submitted invoice can be rejected with a reason:
@@ -675,7 +787,11 @@ slices:
       - c: ApproveInvoices
         props:
           invoiceIds: Guid[]
-          comment: string
+          comment: string?
+        # DECISION: the slice names no phase rejection. Each selected invoice is decided like
+        # ApproveInvoice: taken in submitted, InvoiceNotSubmitted everywhere else.
+        during: submitted
+        otherwise: InvoiceNotSubmitted
       - x: NothingSelected
       - x: CannotApproveOwnInvoice
       - x: ExceedsApprovalLimit
@@ -684,6 +800,7 @@ slices:
           invoiceId: Guid
           approvedBy: Guid
           approvedAt: DateTimeOffset
+        enters: approved
       - v: Approval queue
     tests:
       a selected eligible invoice is approved:
@@ -714,9 +831,12 @@ slices:
             props: { invoiceIds: [inv1, inv2, inv3] }   # boId
         then:
           - x: CannotApproveOwnInvoice
+      # DECISION: this test gave the empty state. There the lifecycle answers InvoiceNotFound
+      # before the body runs, so the empty selection is shown on a submitted invoice.
       empty selection is rejected:
         given:
           - s: Invoice
+            props: { invoiceId: inv1, phase: submitted, version: 3, totalAmount: 12500, createdBy: annaId }
         when:
           - c: ApproveInvoices
             props: { invoiceIds: [] }
@@ -727,10 +847,10 @@ slices:
     steps:
       - v: Approval queue
         props:
-          approverId: Guid
-          pending: ApprovalRow[]        # submitted invoices not created by the viewer, within limit { invoiceId, invoiceNumber, supplierName, totalAmount, currency, dueDate, submittedAt, submittedBy, waitingDays }
+          approverId: Guid (@param)
+          pending: ApprovalRow[]        # submitted invoices not created by the viewer, within limit
           blocked: ApprovalRow[]        # submitted invoices this viewer cannot approve (own / over limit) — visible, not actionable
-          lastBulkResult: BulkResult?   # { approvedCount, skipped: SkippedInvoice[] } aggregated by the surface from the latest ApproveInvoices outcomes
+          lastBulkResult: BulkResult?   # aggregated by the surface from the latest ApproveInvoices outcomes
     tests:
       queue splits pending from blocked for the viewing approver:
         given:
@@ -759,8 +879,10 @@ slices:
       - c: HoldInvoice
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           reason: string                # MANDATORY
+        during: [submitted, approved]
+        otherwise: InvoiceNotHoldable
       - x: InvoiceNotFound
       - x: InvoiceNotHoldable           # only submitted|approved can be held
       - x: ConcurrentEdit
@@ -772,6 +894,7 @@ slices:
           reason: string
           heldBy: Guid
           heldAt: DateTimeOffset
+        enters: onHold
       - v: Invoice details
     tests:
       approved invoice can be put on hold:
@@ -819,8 +942,10 @@ slices:
       - c: ReleaseHold
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           resolution: string
+        during: onHold
+        otherwise: InvoiceNotOnHold
       - x: InvoiceNotFound
       - x: InvoiceNotOnHold
       - x: ConcurrentEdit
@@ -831,6 +956,7 @@ slices:
           resolution: string
           releasedBy: Guid
           releasedAt: DateTimeOffset
+        enters: [submitted, approved]   # back to where it was held from; the body picks
       - v: Invoice details
     tests:
       released invoice returns to the phase it was held from:
@@ -861,9 +987,11 @@ slices:
       - c: SchedulePayment
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           paymentDate: DateOnly
           bankAccountId: Guid           # OUR paying account
+        during: approved
+        otherwise: InvoiceNotApproved
       - x: InvoiceNotFound
       - x: InvoiceNotApproved
       - x: ConcurrentEdit
@@ -875,6 +1003,7 @@ slices:
           bankAccountId: Guid
           scheduledBy: Guid
           scheduledAt: DateTimeOffset
+        enters: scheduled
       - v: Invoice details
     tests:
       approved invoice can be scheduled:
@@ -912,7 +1041,7 @@ slices:
       - v: Todo / Due payments
         props:
           asOf: DateOnly
-          due: DuePayment[]             # { invoiceId: Guid, bankAccountId: Guid, amount: decimal, currency: string, paymentDate: DateOnly }
+          due: DuePayment[]
           hasDue: bool
     tests:
       a scheduled invoice becomes due on its payment date:
@@ -939,13 +1068,18 @@ slices:
       - c: ExecutePaymentRun
         props:
           runDate: DateOnly
+        # DECISION: on an invoice that is not scheduled the run answers InvoiceNotScheduled, a
+        # name of its own. NoPaymentsDue stays the answer of the body (a scheduled invoice that
+        # is not due): a lifecycle rejection is returned by the guard and by nothing else.
+        during: scheduled
+        otherwise: InvoiceNotScheduled
       - x: NoPaymentsDue
       - e: Payment / PaymentRunExecuted
         props:
           paymentRunId: Guid
           runDate: DateOnly
-          payments: ExecutedPayment[]  # { invoiceId, bankAccountId, amount, currency, bankReference: string }
-          totalAmount: decimal
+          payments: ExecutedPayment[]
+          totalAmount: decimal (0..)
           executedAt: DateTimeOffset
       - e: Invoice / InvoicePaid         # one per invoice
         props:
@@ -953,6 +1087,7 @@ slices:
           paymentRunId: Guid
           bankReference: string
           paidAt: DateTimeOffset
+        enters: paid
       - v: Payment run log
     tests:
       due invoices are paid by the run:
@@ -969,11 +1104,14 @@ slices:
             props: { paymentRunId: minted, runDate: 2026-09-30, payments: [paidInv1], totalAmount: 12500 }
           - e: Invoice / InvoicePaid
             props: { invoiceId: inv1, paymentRunId: minted, bankReference: ref1 }
+      # DECISION: this test gave the empty state. There the lifecycle answers InvoiceNotFound
+      # before the body runs, so "nothing due" is shown on a scheduled invoice that is not due.
       nothing due means no run:
         given:
           - v: Todo / Due payments
             props: { asOf: 2026-09-30, due: [], hasDue: false }
           - s: Invoice
+            props: { invoiceId: inv1, phase: scheduled, version: 4 }
         when:
           - c: ExecutePaymentRun
             props: { runDate: 2026-09-30 }
@@ -984,7 +1122,7 @@ slices:
     steps:
       - v: Payment run log
         props:
-          runs: PaymentRunRow[]         # { paymentRunId, runDate, paymentCount: int, totalAmount: decimal, executedAt }
+          runs: PaymentRunRow[]
           fromDate: DateOnly
           toDate: DateOnly
     tests:
@@ -1004,8 +1142,10 @@ slices:
       - c: ReversePayment
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           reason: string                # MANDATORY
+        during: paid
+        otherwise: InvoiceNotPaid
       - x: InvoiceNotFound
       - x: InvoiceNotPaid
       - x: ConcurrentEdit
@@ -1014,10 +1154,11 @@ slices:
         props:
           invoiceId: Guid
           paymentRunId: Guid
-          amount: decimal
+          amount: decimal (0..)
           reason: string
           reversedBy: Guid
           reversedAt: DateTimeOffset
+        enters: approved
       - v: Invoice details
     tests:
       paid invoice can be reversed back to approved:
@@ -1049,8 +1190,10 @@ slices:
       - c: VoidInvoice
         props:
           invoiceId: Guid
-          expectedVersion: int
+          expectedVersion: int (0..)
           reason: string                # MANDATORY
+        during: [approved, scheduled]
+        otherwise: InvoiceNotVoidable
       - x: InvoiceNotFound
       - x: InvoiceNotVoidable           # only approved|scheduled
       - x: ConcurrentEdit
@@ -1061,10 +1204,11 @@ slices:
           reason: string
           voidedBy: Guid
           voidedAt: DateTimeOffset
+        enters: voided
       - e: Ledger / LiabilityReversed
         props:
           invoiceId: Guid
-          amount: decimal
+          amount: decimal (0..)
           currency: string
           reversedBy: Guid
           reversedAt: DateTimeOffset
@@ -1120,7 +1264,7 @@ slices:
       - v: Todo / Stale approvals
         props:
           asOf: DateOnly
-          stale: StaleApproval[]        # submitted > 5 working days, not on hold { invoiceId, submittedAt, waitingDays, lastRemindedAt: DateTimeOffset? }
+          stale: StaleApproval[]        # submitted > 5 working days, not on hold
           hasStale: bool
     tests:
       an invoice waiting more than five working days is stale:
@@ -1141,6 +1285,11 @@ slices:
       - c: RemindApprovers
         props:
           asOf: DateOnly
+        # DECISION: outside submitted a reminder answers InvoiceNotSubmitted, and for an invoice
+        # that does not exist InvoiceNotFound (the `absent:` of the model). NothingStale stays
+        # the answer of the body: a submitted invoice that is not stale.
+        during: submitted
+        otherwise: InvoiceNotSubmitted
       - x: NothingStale
       - e: Invoice / ApprovalReminderSent
         props:
@@ -1167,12 +1316,12 @@ slices:
     steps:
       - v: Invoice list
         props:
-          rows: InvoiceRow[]            # { invoiceId, invoiceNumber, supplierName, totalAmount, currency, dueDate, phase, createdBy, updatedAt }
+          rows: InvoiceRow[]
           phaseFilter: InvoicePhase[]   # multi-select; empty = all
           supplierFilter: Guid?
           dueBefore: DateOnly?
           query: string
-          totalCount: int
+          totalCount: int (0..)
     tests:
       list shows every non-discarded invoice with its current phase:
         given:
@@ -1199,12 +1348,12 @@ slices:
           supplierId: Guid
           supplierName: string
           invoiceDate: DateOnly
-          dueDate: DateOnly
+          dueDate: DateOnly?
           currency: string
           lines: InvoiceLine[]
           netAmount: decimal
           vatAmount: decimal
-          totalAmount: decimal
+          totalAmount: decimal (0..)
           costCenter: string
           attachmentIds: Guid[]
           phase: InvoicePhase
@@ -1214,7 +1363,7 @@ slices:
           paymentDate: DateOnly?
           bankReference: string?
           createdBy: Guid
-          version: int
+          version: int (0..)
     tests:
       details fold the document and its current phase:
         given:
@@ -1232,14 +1381,14 @@ slices:
     steps:
       - v: Outstanding invoices
         props:
-          viewerId: Guid
+          viewerId: Guid (@param)
           myDrafts: InvoiceRow[]
           myRejected: InvoiceRow[]      # need action: reopen or discard
           awaitingApproval: InvoiceRow[]
           approvedUnscheduled: InvoiceRow[]
           overdue: InvoiceRow[]         # dueDate < today, not paid/voided
           onHold: InvoiceRow[]
-          counts: OutstandingCounts     # { drafts, rejected, awaitingApproval, approvedUnscheduled, overdue, onHold }
+          counts: OutstandingCounts
     tests:
       outstanding buckets an approved-but-unscheduled invoice:
         given:
@@ -1260,11 +1409,11 @@ slices:
       - v: Cash position
         props:
           asOf: DateOnly
-          scheduledOutflow: OutflowBucket[]   # per week { weekStart: DateOnly, amount: decimal, currency: string, invoiceCount: int }
+          scheduledOutflow: OutflowBucket[]   # per week
           approvedUnscheduledTotal: decimal
           paidLast30Days: decimal
           onHoldTotal: decimal
-          byAccount: AccountOutflow[]         # { bankAccountId, scheduledAmount }
+          byAccount: AccountOutflow[]
     tests:
       cash position sums scheduled outflow by week:
         given:
@@ -1286,7 +1435,7 @@ slices:
       - v: Audit trail
         props:
           invoiceId: Guid
-          entries: AuditEntry[]         # { at: DateTimeOffset, actor: Guid, eventType: string, summary: string, reason: string? }
+          entries: AuditEntry[]
     tests:
       audit trail lists every change with actor and reason:
         given:
@@ -1306,12 +1455,17 @@ slices:
   👀 Supplier Decision Model:
     steps:
       - s: Supplier
+        absent: SupplierNotFound
         props:
           supplierId: Guid
           supplierNumber: string
-          status: SupplierStatus (active|inactive)   # NOT named phase: keeps the xmlang phase namespace to State / Invoice
-          version: int
-          openInvoiceCount: int         # via SupplierContext dependency, used by DeactivateSupplier
+          status: SupplierStatus        # NOT named phase: keeps the xmlang phase namespace to State / Invoice
+          version: int (0..)
+          openInvoiceCount: int (0..)   # via SupplierContext dependency, used by DeactivateSupplier
+        # No invariant is declared on Supplier. The one rule ever asked of it, "a supplier with
+        # open invoices cannot be deactivated", is not a predicate over this state: it is a
+        # rule about one decision (DeactivateSupplier is refused), and what it reads is another
+        # model's state, handed in through the context. The ranges above are its laws.
     tests:
       supplier state folds deactivation:
         given:
@@ -1346,19 +1500,44 @@ slices:
   👀 Invoice Decision Model:
     steps:
       - s: Invoice
+        absent: InvoiceNotFound
         props:
           invoiceId: Guid
-          phase: InvoicePhase (draft|submitted|onHold|approved|rejected|scheduled|paid|voided|discarded)
+          phase: InvoicePhase
           heldFromPhase: InvoicePhase?  # set while onHold
           supplierId: Guid
           supplierStatus: SupplierStatus   # via SupplierContext dependency, read by SubmitInvoice
           createdBy: Guid               # read by CannotApproveOwnInvoice
-          totalAmount: decimal          # read by ExceedsApprovalLimit
+          totalAmount: decimal (0..)    # read by ExceedsApprovalLimit
           currency: string
           lines: InvoiceLine[]
-          dueDate: DateOnly
+          dueDate: DateOnly?
           paymentRunId: Guid?
-          version: int                  # read by every ConcurrentEdit guard
+          version: int (0..)            # read by every ConcurrentEdit guard
+        # What must hold of an invoice after every accepted decision, in the predicate language
+        # (the corpus of prototypes/lean, rows 53, 55 and 64; S5's I3 and I5). Not here, and why:
+        #   by the lifecycle, with no predicate: voided and discarded are final (no command is
+        #     taken there), an invoice is paid only after it was approved and scheduled, every
+        #     phase is reachable, the phase is checked before anything else;
+        #   a law about ONE decision (it reads the command or the events, not one state):
+        #     nobody approves an invoice they created, a compensation carries the invoice's own
+        #     total, a run pays an invoice its total, the creator is whoever drafted, every
+        #     accepted decision counts the version up by one, which data guard answers first;
+        #   the past (the state does not remember it): nobody who drafted, edited or submitted
+        #     an invoice has approved it; an approved invoice has an approval behind it, by
+        #     another, on its present total, within the limit. The state would have to keep
+        #     `writers`, `approvedBy` and `approvedTotal`.
+        invariants:
+          outside draft and discarded the total is positive:
+            during: [submitted, onHold, approved, rejected, scheduled, paid, voided]
+            holds: totalAmount > 0
+          a hold remembers where it was held from, and nothing else does:
+            holds:
+              - phase == onHold implies any h in heldFromPhase, h == submitted or h == approved
+              - phase != onHold implies heldFromPhase is none
+          a paid invoice has a payment run on record:
+            during: paid
+            holds: paymentRunId is set
     tests:
       state folds the approval and payment path:
         given:

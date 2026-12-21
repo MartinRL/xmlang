@@ -15,25 +15,25 @@ model: lob-ap.em.yaml
 
 personas:
   Clerk:
-    role: 🧾 Clerk
+    roles: [clerk]
     props:
       goal: register every supplier invoice the day it arrives; keep nothing stuck in draft or rejected
       device: desktop, two monitors, keyboard-first; scanned PDF open beside the form
       volume: 40-80 invoices a day
   Approver:
-    role: ✅ Approver
+    roles: [approver]
     props:
       goal: clear the approval inbox in one sitting, twice a day; never approve blind
       device: laptop and phone (approves from the train)
       volume: 10-30 decisions a day, mostly routine
   Controller:
-    role: 🔍 Controller
+    roles: [controller]
     props:
       goal: month-end cash position, dispute handling, audit evidence on any invoice within a minute
       device: desktop
       posture: read-only on documents; owns holds only
   Admin:
-    role: 🛠️ Admin
+    roles: [admin]
     props:
       goal: keep supplier master data clean; deactivate, never delete
       device: desktop
@@ -153,7 +153,7 @@ surfaces:
         fields:
           primary: [supplierName, invoiceNumber, invoiceDate, dueDate, lines, totalAmount, costCenter, attachmentIds]
           secondary: [currency, netAmount, vatAmount, phase]
-          on-demand: [invoiceId, supplierId, createdBy, version]
+          on-demand: [invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference]
       - c: EditDraft
         prominence: primary          # W-9: this IS the surface's posture (editable in place, save-and-continue); primary says nothing of that
       - c: SubmitInvoice
@@ -169,7 +169,7 @@ surfaces:
         fields:
           primary: [supplierName, invoiceNumber, totalAmount, dueDate, phase]
           secondary: [lines, costCenter, attachmentIds, invoiceDate]
-          on-demand: [currency, netAmount, vatAmount, invoiceId, supplierId, createdBy, version]
+          on-demand: [currency, netAmount, vatAmount, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference]
       - c: WithdrawSubmission
         prominence: secondary
 
@@ -181,7 +181,7 @@ surfaces:
         fields:
           primary: [rejectionReason, supplierName, invoiceNumber, totalAmount, phase]
           secondary: [lines, costCenter, dueDate, attachmentIds]
-          on-demand: [currency, netAmount, vatAmount, invoiceDate, invoiceId, supplierId, createdBy, version]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, invoiceId, supplierId, createdBy, version, holdReason, voidReason, paymentDate, bankReference]
       - c: ReopenInvoice
         prominence: primary
 
@@ -193,7 +193,7 @@ surfaces:
         fields:
           primary: [supplierName, invoiceNumber, totalAmount, dueDate, phase]
           secondary: [lines, costCenter, currency]
-          on-demand: [netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version]
+          on-demand: [netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference]
       - c: SchedulePayment
         prominence: primary
 
@@ -205,7 +205,7 @@ surfaces:
         fields:
           primary: [supplierName, invoiceNumber, totalAmount, paymentDate, phase]
           secondary: [dueDate, lines, costCenter]
-          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, bankReference]
 
   InvoicePaidClerk:
     for: [Clerk]
@@ -215,7 +215,7 @@ surfaces:
         fields:
           primary: [supplierName, invoiceNumber, totalAmount, paymentDate, bankReference, phase]
           secondary: [dueDate, lines, costCenter]
-          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason]
       - c: ReversePayment
         prominence: overflow         # W-5 / W-7: rare, reason-bearing, needs confirmation
 
@@ -227,7 +227,7 @@ surfaces:
         fields:
           primary: [supplierName, totalAmount, currency, lines, costCenter, attachmentIds, dueDate]
           secondary: [invoiceNumber, invoiceDate, netAmount, vatAmount, createdBy, phase]
-          on-demand: [invoiceId, supplierId, version]
+          on-demand: [invoiceId, supplierId, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference]
       - c: ApproveInvoice
         prominence: primary          # W-11: after approve, ADVANCE to the next pending invoice (inbox rhythm)
       - c: RejectInvoice
@@ -241,7 +241,7 @@ surfaces:
         fields:
           primary: [supplierName, invoiceNumber, totalAmount, phase, paymentDate]
           secondary: [lines, costCenter, dueDate]
-          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, holdReason, rejectionReason, voidReason, bankReference]
       - c: VoidInvoice
         prominence: overflow         # W-5: irreversible with a compensating ledger event; the strongest confirmation in the product
 
@@ -253,7 +253,7 @@ surfaces:
         fields:
           primary: [supplierName, invoiceNumber, totalAmount, phase, dueDate]
           secondary: [lines, costCenter, createdBy]
-          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, holdReason, rejectionReason, voidReason, paymentDate, bankReference]
       - v: Audit trail
         fields:
           primary: [entries]
@@ -269,7 +269,7 @@ surfaces:
         fields:
           primary: [holdReason, supplierName, invoiceNumber, totalAmount, phase]
           secondary: [lines, dueDate, costCenter]
-          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, rejectionReason, voidReason, paymentDate, bankReference]
       - v: Audit trail
         fields:
           primary: [entries]
@@ -285,10 +285,13 @@ surfaces:
         fields:
           primary: [holdReason, supplierName, invoiceNumber, totalAmount, phase]
           secondary: [lines, dueDate, costCenter]
-          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, createdBy, version, rejectionReason, voidReason, paymentDate, bankReference]
 
   InvoiceClosed:
-    # voided / discarded / rejected-for-approver / paid-for-non-clerk: the record is history
+    # voided / discarded: the record is history, for everyone who works with invoices. The
+    # administrator keeps supplier master data and opens no invoice, so she is not listed:
+    # without a `for:` she had a surface in these two phases and in no other.
+    for: [Clerk, Approver, Controller]
     during: [voided, discarded]
     compose:
       - v: Invoice details
@@ -296,6 +299,34 @@ surfaces:
           primary: [phase, voidReason, supplierName, invoiceNumber, totalAmount]
           secondary: [lines, dueDate, costCenter, createdBy]
           on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, paymentDate, bankReference, holdReason, rejectionReason]
+      - v: Audit trail
+        fields:
+          primary: [entries]
+          on-demand: [invoiceId]
+
+  # The phases in which the approver and the controller have nothing to decide: the record,
+  # read-only. The comment on InvoiceClosed used to name these cells ("rejected-for-approver /
+  # paid-for-non-clerk") and no `during` covered them: 7 of the 14 cells `xm-cell-empty` found
+  # on 2026-12-20 (the other 7 were the administrator's).
+  InvoiceRecordApprover:
+    for: [Approver]
+    during: [draft, rejected, paid]
+    compose:
+      - v: Invoice details
+        fields:
+          primary: [phase, supplierName, invoiceNumber, totalAmount, rejectionReason]
+          secondary: [lines, dueDate, costCenter, createdBy, paymentDate]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason]
+
+  InvoiceRecordController:
+    for: [Controller]
+    during: [draft, rejected, scheduled, paid]
+    compose:
+      - v: Invoice details
+        fields:
+          primary: [phase, supplierName, invoiceNumber, totalAmount, rejectionReason]
+          secondary: [lines, dueDate, costCenter, createdBy, paymentDate]
+          on-demand: [currency, netAmount, vatAmount, invoiceDate, attachmentIds, invoiceId, supplierId, version, bankReference, holdReason, voidReason]
       - v: Audit trail
         fields:
           primary: [entries]
@@ -311,7 +342,7 @@ surfaces:
 
 journeys:
   RegisterToPaid:
-    for: [Clerk]
+    for: [Clerk, Approver]       # a relay: the approver performs the third step
     slices:
       - ✍️ Draft Invoice
       - ✍️ Submit Invoice
@@ -334,7 +365,7 @@ journeys:
       - ✍️ Bulk Approve
       - ✍️ Reject Invoice
   DisputeAndRelease:
-    for: [Controller]
+    for: [Controller, Approver]  # a relay: the approver performs the last step
     slices:
       - ✍️ Place On Hold
       - ✍️ Release Hold
@@ -532,6 +563,8 @@ labels:
     InvoiceControllerHeld: Invoice — on hold
     InvoiceHeldOthers: Invoice — on hold
     InvoiceClosed: Invoice — closed
+    InvoiceRecordApprover: Invoice
+    InvoiceRecordController: Invoice
     InvoiceHistory: Invoice history
     # journeys
     RegisterToPaid: Register to paid

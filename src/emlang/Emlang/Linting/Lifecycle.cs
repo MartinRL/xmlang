@@ -63,6 +63,9 @@ internal sealed class LifecycleAnalysis
         public List<Scenario> Scenarios { get; } = [];
         public List<string> StepEvents { get; } = [];
 
+        /// <summary>The `x:` steps that follow the command in its slice: what its body may answer.</summary>
+        public List<EmNode> StepRejections { get; } = [];
+
         /// <summary>The positions the command is taken in; null when the document does not say.</summary>
         public IReadOnlyList<string>? During { get; set; }
 
@@ -152,6 +155,7 @@ internal sealed class LifecycleAnalysis
         ResolveCommands();
         ResolveEvents();
         CheckDeclarations();
+        CheckStepRejections();
         CheckScenarios();
         CheckWalks();
         CheckFolds(doc);
@@ -181,6 +185,9 @@ internal sealed class LifecycleAnalysis
                             writer.At = element;
                         writer.InSteps = true;
                         writer.Keys.AddRange(Usable(element));
+                        break;
+                    case EmElementType.Rejection:
+                        writer?.StepRejections.Add(element);
                         break;
                     case EmElementType.Event:
                         var @event = EventOf(element.Name);
@@ -544,6 +551,31 @@ internal sealed class LifecycleAnalysis
                 model.Sound = false;
                 Add("em-lifecycle-missing",
                     $"command '{command.Name}' is taken in absent and none of its events declares `enters:`; the phase '{model.Name}' starts in is not declared", command.At);
+            }
+        }
+    }
+
+    /// <summary>`em-lifecycle-rejection-as-step`: the `x:` steps of a slice are what the body
+    /// of its command may answer (they are the type of the body in whatever a generator
+    /// emits). A rejection the lifecycle answers that command with, the `absent:` of its model
+    /// or a name of its own `otherwise:`, is returned by the guard and never by the body: it
+    /// is declared by naming it, and it is no step of the slice. The names are read from the
+    /// keys as written, so the rule holds for a command whose model is in doubt as well.</summary>
+    private void CheckStepRejections()
+    {
+        foreach (var command in commandOrder)
+        {
+            var otherwise = command.Keys.Where(e => e.Key == EmLifecycleKey.Otherwise).SelectMany(e => e.Names).ToList();
+            foreach (var step in command.StepRejections)
+            {
+                if (otherwise.Contains(step.Name))
+                    Add("em-lifecycle-rejection-as-step",
+                        $"rejection '{step.Name}' is an `x:` step of the slice of command '{command.Name}' and the rejection its `otherwise:` names: the lifecycle answers with it before the body runs, and the `x:` steps of a slice are what its body may answer. Delete the step: the rejection is declared by naming it",
+                        step);
+                else if (command.Model is { } model && model.Absent == step.Name)
+                    Add("em-lifecycle-rejection-as-step",
+                        $"rejection '{step.Name}' is an `x:` step of the slice of command '{command.Name}' and the `absent:` rejection of '{model.Name}': the lifecycle answers with it before the body runs, and the `x:` steps of a slice are what its body may answer. Delete the step: the rejection is declared by naming it",
+                        step);
             }
         }
     }

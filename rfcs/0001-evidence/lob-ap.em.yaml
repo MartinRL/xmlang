@@ -174,7 +174,6 @@ slices:
           paymentTermsDays: int (0..)
         during: absent
         otherwise: DuplicateSupplierNumber
-      - x: DuplicateSupplierNumber
       - x: InvalidBankAccount
       - e: Supplier / SupplierCreated
         props:
@@ -227,7 +226,6 @@ slices:
           vatNumber: string
           bankAccount: string
           paymentTermsDays: int (0..)
-      - x: SupplierNotFound
       - x: ConcurrentEdit
       - x: InvalidBankAccount
       - e: Supplier / SupplierUpdated
@@ -279,7 +277,6 @@ slices:
           supplierId: Guid
           expectedVersion: int (0..)
           reason: string
-      - x: SupplierNotFound
       - x: ConcurrentEdit
       - x: SupplierAlreadyInactive
       - x: SupplierHasOpenInvoices
@@ -327,7 +324,6 @@ slices:
         props:
           supplierId: Guid
           expectedVersion: int (0..)
-      - x: SupplierNotFound
       - x: ConcurrentEdit
       - x: SupplierAlreadyActive
       - e: Supplier / SupplierReactivated
@@ -452,8 +448,6 @@ slices:
           attachmentIds: Guid[]
         during: draft
         otherwise: InvoiceNotDraft
-      - x: InvoiceNotFound
-      - x: InvoiceNotDraft
       - x: ConcurrentEdit
       - e: Invoice / DraftEdited
         props:
@@ -508,8 +502,6 @@ slices:
           expectedVersion: int (0..)
         during: draft
         otherwise: InvoiceNotDraft
-      - x: InvoiceNotFound
-      - x: InvoiceNotDraft
       - x: ConcurrentEdit
       - e: Invoice / DraftDiscarded
         props:
@@ -549,8 +541,6 @@ slices:
           expectedVersion: int (0..)
         during: draft
         otherwise: InvoiceNotDraft
-      - x: InvoiceNotFound
-      - x: InvoiceNotDraft
       - x: ConcurrentEdit
       - x: InvoiceIncomplete            # no lines, missing due date, non-positive total
       - x: SupplierInactive
@@ -602,8 +592,6 @@ slices:
           expectedVersion: int (0..)
         during: submitted
         otherwise: InvoiceNotSubmitted
-      - x: InvoiceNotFound
-      - x: InvoiceNotSubmitted
       - x: ConcurrentEdit
       - e: Invoice / SubmissionWithdrawn
         props:
@@ -643,8 +631,6 @@ slices:
           expectedVersion: int (0..)
         during: rejected
         otherwise: InvoiceNotRejected
-      - x: InvoiceNotFound
-      - x: InvoiceNotRejected
       - x: ConcurrentEdit
       - e: Invoice / InvoiceReopened
         props:
@@ -679,8 +665,6 @@ slices:
           comment: string?              # optional on approve
         during: submitted
         otherwise: InvoiceNotSubmitted
-      - x: InvoiceNotFound
-      - x: InvoiceNotSubmitted
       - x: ConcurrentEdit
       - x: CannotApproveOwnInvoice
       - x: ExceedsApprovalLimit
@@ -742,8 +726,6 @@ slices:
           reason: string                # MANDATORY
         during: submitted
         otherwise: InvoiceNotSubmitted
-      - x: InvoiceNotFound
-      - x: InvoiceNotSubmitted
       - x: ConcurrentEdit
       - x: CannotApproveOwnInvoice
       - x: ReasonRequired
@@ -883,8 +865,6 @@ slices:
           reason: string                # MANDATORY
         during: [submitted, approved]
         otherwise: InvoiceNotHoldable
-      - x: InvoiceNotFound
-      - x: InvoiceNotHoldable           # only submitted|approved can be held
       - x: ConcurrentEdit
       - x: ReasonRequired
       - e: Invoice / InvoiceHeld
@@ -946,8 +926,6 @@ slices:
           resolution: string
         during: onHold
         otherwise: InvoiceNotOnHold
-      - x: InvoiceNotFound
-      - x: InvoiceNotOnHold
       - x: ConcurrentEdit
       - e: Invoice / HoldReleased
         props:
@@ -992,8 +970,6 @@ slices:
           bankAccountId: Guid           # OUR paying account
         during: approved
         otherwise: InvoiceNotApproved
-      - x: InvoiceNotFound
-      - x: InvoiceNotApproved
       - x: ConcurrentEdit
       - x: PaymentDateInPast
       - e: Invoice / PaymentScheduled
@@ -1146,8 +1122,6 @@ slices:
           reason: string                # MANDATORY
         during: paid
         otherwise: InvoiceNotPaid
-      - x: InvoiceNotFound
-      - x: InvoiceNotPaid
       - x: ConcurrentEdit
       - x: ReasonRequired
       - e: Payment / PaymentReversed
@@ -1194,8 +1168,6 @@ slices:
           reason: string                # MANDATORY
         during: [approved, scheduled]
         otherwise: InvoiceNotVoidable
-      - x: InvoiceNotFound
-      - x: InvoiceNotVoidable           # only approved|scheduled
       - x: ConcurrentEdit
       - x: ReasonRequired
       - e: Invoice / InvoiceVoided

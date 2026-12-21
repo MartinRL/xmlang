@@ -197,15 +197,15 @@ public class FrontEndTests
         game.Positions.Should().Equal("absent", "lobby", "started");
         game.Phases().Should().Equal("lobby", "started");
         game.Absent.Should().Be("GameNotFound");
-        // A row is a guard: every position in order, and what answers there (null: the body).
+        // A row is a guard: every position in order, and what answers there (taken: the body).
         game.Row("OpenLobby").Should().Equal(
-            new KeyValuePair<string, string?>("absent", null),
-            new KeyValuePair<string, string?>("lobby", "LobbyAlreadyOpen"),
-            new KeyValuePair<string, string?>("started", "LobbyAlreadyOpen"));
+            new KeyValuePair<string, EmAnswer>("absent", new EmAnswer.Taken()),
+            new KeyValuePair<string, EmAnswer>("lobby", new EmAnswer.Refused("LobbyAlreadyOpen")),
+            new KeyValuePair<string, EmAnswer>("started", new EmAnswer.Refused("LobbyAlreadyOpen")));
         game.Row("StartGame").Should().Equal(
-            new KeyValuePair<string, string?>("absent", "GameNotFound"),
-            new KeyValuePair<string, string?>("lobby", null),
-            new KeyValuePair<string, string?>("started", "GameAlreadyStarted"));
+            new KeyValuePair<string, EmAnswer>("absent", new EmAnswer.Refused("GameNotFound")),
+            new KeyValuePair<string, EmAnswer>("lobby", new EmAnswer.Taken()),
+            new KeyValuePair<string, EmAnswer>("started", new EmAnswer.Refused("GameAlreadyStarted")));
         game.IsTaken("StartGame", "lobby").Should().BeTrue();
         game.IsTaken("StartGame", "started").Should().BeFalse();
         game.Entered("LobbyOpened").Should().Be("lobby");

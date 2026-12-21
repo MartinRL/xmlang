@@ -59,9 +59,19 @@ internal sealed class InvariantAnalysis
         foreach (var declared in states.SelectMany(types.Derived))
         {
             if (derived.Any(d => d.Name == declared.Name))
+            {
                 Add("em-invariant-malformed", $"derived prop '{declared.Name}' of '{model.Name}' is declared twice", declared.Line, declared.Column);
-            else
-                derived.Add(declared);
+                continue;
+            }
+
+            // On one state element the type analysis has said so already; this is for two
+            // occurrences of the state element that declare one each.
+            if (derived.FirstOrDefault(d => EmNames.NameKey(d.Name) == EmNames.NameKey(declared.Name)) is { } alike
+                && !Findings.Concat(types.Findings).Any(f => f.Line == declared.Line && f.Column == declared.Column && f.Rule == "em-invariant-malformed"))
+                Add("em-invariant-malformed",
+                    $"derived prop '{declared.Name}' of '{model.Name}' and the derived prop '{alike.Name}' differ only in case: a generator would give both one member name",
+                    declared.Line, declared.Column);
+            derived.Add(declared);
         }
 
         // The environment of a predicate: the props of the state as its richest occurrence
@@ -105,6 +115,13 @@ internal sealed class InvariantAnalysis
                 Add("em-invariant-malformed", $"{what} is declared twice", entry);
                 continue;
             }
+
+            // The sentence is the name of whatever a generator emits. Two sentences with the
+            // same letters and digits would be one member there; the second is refused here.
+            if (invariants.FirstOrDefault(i => EmNames.NameKey(i.Sentence) == EmNames.NameKey(entry.Key)) is { } alike)
+                Add("em-invariant-malformed",
+                    $"{what} and \"{alike.Sentence}\" (line {alike.Line}) are one name: a sentence is named by its letters and digits, these two differ only in case, spacing or punctuation, and a generator would give both one member name",
+                    entry);
 
             if (entry.Value is not EmMapValue body)
             {
@@ -194,17 +211,24 @@ internal sealed class InvariantAnalysis
 
     private EmHolds ReadPredicate(string what, EmScalarValue written, PredicateScope scope)
     {
-        var parsed = PredicateParser.Parse(written.Text, out var stopped);
+        // On one line: a predicate folded over several lines of YAML is one sentence, and the
+        // offsets of the tree are offsets into the text a report prints.
+        var text = PredicateText.OneLine(written.Text);
+        var parsed = PredicateParser.Parse(text, out var stopped);
         if (parsed is null)
         {
-            Add(RuleOf(stopped!.Kind), $"{what}: {stopped.Message}{At(written.Text, stopped.Offset)}", written.Line, written.Column);
-            return new EmHolds(written.Text, null, written.Line, written.Column);
+            Add(RuleOf(stopped!.Kind), $"{what}: {stopped.Message}{At(text, stopped.Offset)}", written.Line, written.Column);
+            return new EmHolds(text, null, written.Line, written.Column);
         }
 
         var typed = PredicateChecker.Check(parsed, scope, out var issues);
         foreach (var issue in issues)
             Add(RuleOf(issue.Kind), $"{what}: {issue.Message}", written.Line, written.Column);
-        return new EmHolds(written.Text, typed, written.Line, written.Column);
+        foreach (var pair in PredicateExercise.NeverExercised(typed))
+            Add("em-invariant-never-exercised",
+                $"{what}: `{pair.First}` and `{pair.Second}` stand in one conjunction, and their premises `{pair.First.Premise}` and `{pair.Second.Premise}` exclude each other. A conjunction is exercised only by a state that exercises both sides, so no state exercises this one: it holds of every state and says nothing. Write the two implications as two members of `holds:`",
+                written.Line, written.Column);
+        return new EmHolds(text, typed, written.Line, written.Column);
     }
 
     private static string RuleOf(PredicateIssueKind kind) => kind switch

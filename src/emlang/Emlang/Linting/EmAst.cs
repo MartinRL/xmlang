@@ -96,6 +96,14 @@ public static class EmNames
         return swimlane.Substring(i).Trim();
     }
 
+    /// <summary>What is left of a name once a generator has made a member name of it: its
+    /// letters and digits, case ignored. Two invariant sentences, two derived props, or a
+    /// derived prop and a state prop with one key would be one member (`the deck is full.` and
+    /// `The deck is full`; `totalScore` and `TotalScore`): the linter refuses the second
+    /// (`em-invariant-malformed`), so that no generator has to number it.</summary>
+    public static string NameKey(string name) =>
+        new([.. name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
+
     /// <summary>Decider rule 8: an actor prop of an event is `&lt;verb&gt;By`, or `&lt;role&gt;Id` for one
     /// of the normalized roles of its slice's actors. One definition: `em-actor-identity`
     /// counts them, and <see cref="Emlang.EmSpec.ActorPropsOf"/> names them.</summary>

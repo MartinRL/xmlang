@@ -20,9 +20,9 @@ public class CorpusTests
         File.ReadAllText(Path.Combine(Path.GetDirectoryName(source)!, "fixtures", name)).ReplaceLineEndings("\n");
 
     [Theory]
-    [InlineData("corpus-blindbudet.em.yaml", 19, 24, 3)]
+    [InlineData("corpus-blindbudet.em.yaml", 19, 26, 3)]
     [InlineData("corpus-mer-eller-mindre.em.yaml", 15, 21, 2)]
-    [InlineData("corpus-tank-till-tusen.em.yaml", 15, 20, 3)]
+    [InlineData("corpus-tank-till-tusen.em.yaml", 15, 21, 3)]
     public void Every_state_predicate_of_the_corpus_is_written_in_the_language(string fixture, int invariants, int predicates, int onDerived)
     {
         var text = Fixture(fixture);

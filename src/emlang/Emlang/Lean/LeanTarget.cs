@@ -140,22 +140,11 @@ public static class LeanTarget
             .Concat(declared).Distinct().Where(declared.Contains)];
     }
 
-    /// <summary>The model a slice is of: the model whose state element it holds; else the model
-    /// of its command (the one its decision tests give); else the model that writes the events
-    /// its steps or its tests name; else, for a slice that names none of these, the first.</summary>
-    private static string ModelOf(EmSlice slice, EmSpec spec, IReadOnlyList<string> models)
-    {
-        if (models.Count == 1)
-            return models[0];
-        if (slice.Elements.FirstOrDefault(e => e.Type == EmElementType.State) is { } state)
-            return state.Name;
-        if (slice.Elements.FirstOrDefault(e => e.Type == EmElementType.Command) is { } command && spec.LifecycleOf(command.Name) is { } lifecycle)
-            return lifecycle.Model;
-        var events = slice.Elements.Concat(slice.Tests.SelectMany(t => t.Given)).Where(e => e.Type == EmElementType.Event).Select(e => e.Name);
-        var states = slice.Tests.SelectMany(t => t.Given.Concat(t.Then)).Where(e => e.Type == EmElementType.State).Select(e => e.Name);
-        return states.Concat(events.Select(name => spec.Lifecycles.FirstOrDefault(l => l.Events.Any(e => e.Event == name))?.Model))
-            .FirstOrDefault(model => model is not null && models.Contains(model)) ?? models[0];
-    }
+    /// <summary>The `em_model` a slice is printed under: the model the library says the slice is
+    /// of (<see cref="EmSpec.ModelOf"/>); the first, for a slice that names none (a catalog
+    /// view), and for one of a model no step declares.</summary>
+    private static string ModelOf(EmSlice slice, EmSpec spec, IReadOnlyList<string> models) =>
+        spec.ModelOf(slice.Name) is { } model && models.Contains(model) ? model : models[0];
 
     // --- invariants -----------------------------------------------------------------------------
 
@@ -252,46 +241,29 @@ public static class LeanTarget
 
     private sealed class Writer(EmSpec spec, StringBuilder text)
     {
-        /// <summary>The `types:` section, in document order, except that a record stands after
-        /// the records its fields hold: Lean reads a file from the top.</summary>
+        /// <summary>The `types:` section in the library's emit order (<see cref="EmTypes.EmitOrder"/>):
+        /// document order, except that a record stands after the records its fields hold. Lean
+        /// reads a file from the top.</summary>
         public void Types(EmSubDoc doc)
         {
             if (doc.Types.Count == 0)
                 return;
             text.Append("\ntypes\n");
-            var written = new HashSet<string>();
-            var waiting = doc.Types.ToList();
-            while (waiting.Count > 0)
-            {
-                var next = waiting.FirstOrDefault(entry => Held(entry.Name).All(name => written.Contains(name) || waiting.All(w => w.Name != name)))
-                    ?? throw new EmLeanException($"the records {string.Join(", ", waiting.Select(w => w.Name))} hold each other: Lean has no structure that holds itself", waiting[0].Line, waiting[0].Column);
-                waiting.Remove(next);
-                written.Add(next.Name);
-                Type(next);
-            }
+            if (doc.Types.FirstOrDefault(entry => spec.Types.Enum(entry.Name) is null && spec.Types.Record(entry.Name) is null) is { } neither)
+                throw new EmLeanException($"type '{neither.Name}' is neither an enum nor a record", neither.Line, neither.Column);
+            if (spec.Types.Recursive() is { Count: > 0 } recursive && spec.Types.Record(recursive[0]) is { } first)
+                throw new EmLeanException($"the records {string.Join(", ", recursive)} hold each other: Lean has no structure that holds itself", first.Line, first.Column);
+            foreach (var name in spec.Types.EmitOrder())
+                Type(name);
         }
 
-        /// <summary>The records a record holds in its fields (in any shape); none for an enum.</summary>
-        private IEnumerable<string> Held(string name) =>
-            (spec.Types.Record(name)?.Fields ?? []).Select(field => Base(field.Type)).OfType<EmRecordType>().Select(record => record.Name).Where(held => held != name);
-
-        private static EmType? Base(EmType? type) => type switch
+        private void Type(string name)
         {
-            EmOptionalType optional => optional.Of,
-            EmListType list => list.Of,
-            EmMapType map => map.Value,
-            _ => type,
-        };
-
-        private void Type(EmTypeEntry entry)
-        {
-            var head = $"  {LeanText.Name(entry.Name)}:";
-            if (spec.Types.Enum(entry.Name) is { } declared)
+            var head = $"  {LeanText.Name(name)}:";
+            if (spec.Types.Enum(name) is { } declared)
                 text.Append(head).Append(' ').Append(string.Join(" | ", declared.Cases.Select(LeanText.Name))).Append('\n');
-            else if (spec.Types.Record(entry.Name) is { } record)
-                text.Append(head).Append(LeanText.Braces([.. record.Fields.Select(f => Declared(f, entry.Line))], 2, head.Length)).Append('\n');
-            else
-                throw new EmLeanException($"type '{entry.Name}' is neither an enum nor a record", entry.Line, entry.Column);
+            else if (spec.Types.Record(name) is { } record)
+                text.Append(head).Append(LeanText.Braces([.. record.Fields.Select(f => Declared(f, record.Line))], 2, head.Length)).Append('\n');
         }
 
         public void Slice(EmSlice slice)
@@ -310,10 +282,12 @@ public static class LeanTarget
             text.Append("\nmatrix\n");
             foreach (var command in lifecycle.Commands)
             {
-                var cells = lifecycle.Positions.Select(position =>
-                    lifecycle.IsTaken(command.Command, position) ? "taken"
-                    : lifecycle.Answer(command.Command, position) is { } rejection ? LeanText.Name(rejection)
-                    : throw new EmLeanException($"command '{command.Command}' does not declare what answers in '{position}'", 1, 1));
+                var cells = lifecycle.Row(command.Command).Select(cell => cell.Value switch
+                {
+                    EmAnswer.Taken => "taken",
+                    EmAnswer.Refused refused => LeanText.Name(refused.Rejection),
+                    _ => throw new EmLeanException($"command '{command.Command}' does not declare what answers in '{cell.Key}'", 1, 1),
+                });
                 text.Append("  ").Append(LeanText.Name(command.Command)).Append(": ").Append(string.Join(", ", cells)).Append('\n');
             }
         }
@@ -323,7 +297,7 @@ public static class LeanTarget
             var head = Head(step);
             text.Append("  ").Append(head);
             if (!step.Type.IsInitiator())
-                text.Append(LeanText.Braces([.. step.Props.Select(p => Declared(step, p))], 2, 2 + head.Length));
+                text.Append(LeanText.Braces([.. spec.FieldsOf(step).Select(field => Declared(step, field))], 2, 2 + head.Length));
             text.Append('\n');
             foreach (var key in step.Lifecycle.Where(k => k.Key.Home() == step.Type))
                 text.Append("    ").Append(key.Key.Display()).Append(": ").Append(Written(key)).Append('\n');
@@ -349,13 +323,12 @@ public static class LeanTarget
             : key.IsList ? "[" + string.Join(", ", key.Names.Select(LeanText.Name)) + "]"
             : LeanText.Name(key.Names[0]);
 
-        private string Declared(EmNode step, EmProp prop)
-        {
-            if (prop.Text is not { } annotation || EmTypeSyntax.ParseProp(annotation, spec.Types.Resolve, out _) is not { } parsed)
-                throw new EmLeanException($"prop '{prop.Key}' of {step.Type.Display()} '{step.Name}' has no type of the grammar", prop.Line, prop.Column);
-            // A projection argument: an input the projection takes, written `name: type param`.
-            return Declared(prop.Key, parsed.Type, parsed.Default, prop.Line) + (parsed.IsParam ? " param" : "");
-        }
+        /// <summary>A typed prop of a step, as the library read it (<see cref="EmSpec.FieldsOf"/>).
+        /// A projection argument, an input the projection takes, is written `name: type param`.</summary>
+        private static string Declared(EmNode step, EmField field) =>
+            field.Type is { } type
+                ? Declared(field.Name, type, field.Default, field.Line) + (field.IsParam ? " param" : "")
+                : throw new EmLeanException($"prop '{field.Name}' of {step.Type.Display()} '{step.Name}' has no type of the grammar", field.Line, field.Column);
 
         private static string Declared(EmField field, int line) =>
             field.Type is { } type ? Declared(field.Name, type, field.Default, field.Line == 0 ? line : field.Line)
@@ -412,84 +385,51 @@ public static class LeanTarget
             }
         }
 
+        /// <summary>The values of a test element, each as the library read it against the type
+        /// its prop declares (<see cref="EmSpec.Read"/>): the reading is not this target's.</summary>
         private IReadOnlyList<string> Values(EmNode element, bool pins)
         {
             if (element.Props.Count == 0)
                 return [];
-            var declared = element.Type switch
-            {
-                EmElementType.Command => spec.FindCommand(element.Name),
-                EmElementType.Event => spec.FindEvent(element.Name),
-                EmElementType.View => spec.FindView(element.Swimlane.Length == 0 ? element.Name : element.Swimlane + " / " + element.Name),
-                EmElementType.State => spec.FindState(element.Name),
-                _ => null,
-            } ?? throw new EmLeanException($"{element.Type.Display()} '{element.Name}' is used in a test and declared in no slice", element.Line, element.Column);
-            return [.. element.Props.Select(prop =>
-                declared.Fields.FirstOrDefault(f => f.Name == prop.Key)?.Type is { } type
-                    ? $"{LeanText.Name(prop.Key)}: {Value(prop.Value, type, pins)}"
-                    : throw new EmLeanException($"prop '{prop.Key}' is not a typed prop of {element.Type.Display()} '{element.Name}'", prop.Line, prop.Column))];
+            if (spec.Declaring(element) is null)
+                throw new EmLeanException($"{element.Type.Display()} '{element.Name}' is used in a test and declared in no slice", element.Line, element.Column);
+            return [.. spec.Read(element, pins).Select(read =>
+                read.Field?.Type is { } type
+                    ? $"{LeanText.Name(read.Prop.Key)}: {Value(read.Reading, type)}"
+                    : throw new EmLeanException($"prop '{read.Prop.Key}' is not a typed prop of {element.Type.Display()} '{element.Name}'", read.Prop.Line, read.Prop.Column))];
         }
 
-        /// <summary>A value of a test, by the type its prop declares: a text is a string, a
-        /// number a number, `true` and `false` a bool, a case of the enum a case, a day a day,
-        /// an instant an instant, a YAML null `none`, and every other bare word the name of a
-        /// fixture.</summary>
-        private string Value(EmValue value, EmType type, bool pins)
+        /// <summary>A reading in the notation: a text is a string, a number a number, `true` and
+        /// `false` a bool, a case of the enum a case, a YAML null `none`, the pin of presence
+        /// `minted`, a bare word the name of a fixture. A day is `ymd(2026, 9, 30)` (the word
+        /// is not `date`: Lean's own library keeps `date(` as one token) and an instant is
+        /// `utc(2026, 9, 1, 9, 0, 0)`, in UTC and to the second.</summary>
+        private static string Value(EmReading reading, EmType type) => reading switch
         {
-            switch (value)
-            {
-                case EmScalarValue { IsNull: true } when type is EmOptionalType:
-                    return "none";
-                case EmListValue list when type is EmListType of:
-                    return "[" + string.Join(", ", list.Items.Select(item => Value(item, of.Of, pins))) + "]";
-                case EmMapValue { Entries.Count: 0 } when type is EmMapType:
-                    return "{}";
-                case EmScalarValue { IsNull: false } scalar:
-                    if (pins && !scalar.IsQuoted && scalar.Text == "minted")
-                        return "minted";
-                    return (type is EmOptionalType optional ? optional.Of : type) switch
-                    {
-                        EmScalarType { Scalar: EmScalar.String } => LeanText.Quote(scalar.Text),
-                        EmScalarType numeric when numeric.IsNumeric() && EmTypeSyntax.TryNumber(scalar.Text, out var number, out _) =>
-                            LeanText.Whole(number) ?? throw new EmLeanException(
-                                $"the value {scalar.Text} is not a whole number: a decimal is read as an integer count of one unit", scalar.Line, scalar.Column),
-                        EmScalarType { Scalar: EmScalar.Bool } when scalar.Text is "true" or "false" => scalar.Text,
-                        EmScalarType { Scalar: EmScalar.DateOnly } when Day(scalar.Text) is { } day => day,
-                        EmScalarType { Scalar: EmScalar.DateTimeOffset } when Instant(scalar.Text) is { } instant => instant,
-                        EmEnumType named when spec.Types.CasesOf(named).Contains(scalar.Text) => LeanText.Name(scalar.Text),
-                        _ => Fixture(scalar, type),
-                    };
-                default:
-                    throw new EmLeanException($"a value of this shape has no rendering where a {type} is expected", value.Line, value.Column);
-            }
-        }
+            EmNoneReading => "none",
+            EmMintedReading => "minted",
+            EmTextReading text => LeanText.Quote(text.Text),
+            EmNumberReading number => LeanText.Whole(number.Value) ?? throw new EmLeanException(
+                $"the value {number.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)} is not a whole number: a decimal is read as an integer count of one unit", reading.Line, reading.Column),
+            EmBoolReading truth => truth.Value ? "true" : "false",
+            EmCaseReading enumCase => LeanText.Name(enumCase.Case),
+            EmDayReading day => $"ymd({day.Year}, {day.Month}, {day.Day})",
+            EmInstantReading { Value.UtcDateTime: var utc } when utc.Ticks % TimeSpan.TicksPerSecond == 0 =>
+                $"utc({utc.Year}, {utc.Month}, {utc.Day}, {utc.Hour}, {utc.Minute}, {utc.Second})",
+            EmFixtureReading fixture when LeanText.IsPlain(fixture.Name) => LeanText.Name(fixture.Name),
+            EmListReading list when type is EmListType of => "[" + string.Join(", ", list.Items.Select(item => Value(item, of.Of))) + "]",
+            EmMapReading { Entries.Count: 0 } => "{}",
+            EmFixtureReading or EmInstantReading or EmGuidReading =>
+                throw new EmLeanException($"'{Written(reading)}' is no value of {type} and no name of a fixture", reading.Line, reading.Column),
+            EmNotAValue no => throw new EmLeanException($"a value that is no value of {type} has no rendering: {no.Problem}", reading.Line, reading.Column),
+            _ => throw new EmLeanException($"a value of this shape has no rendering where a {type} is expected", reading.Line, reading.Column),
+        };
 
-        /// <summary>`2026-09-30` as `ymd(2026, 9, 30)`; null for a text that is no day. (The word
-        /// is not `date`: Lean's own library keeps `date(` as one token.)</summary>
-        private static string? Day(string text)
+        private static string Written(EmReading reading) => reading switch
         {
-            var parts = text.Split('-');
-            return parts.Length == 3 && parts[0].Length == 4 && parts[1].Length == 2 && parts[2].Length == 2
-                   && parts.All(part => part.All(c => c >= '0' && c <= '9'))
-                ? $"ymd({int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture)}, {int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture)}, {int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture)})"
-                : null;
-        }
-
-        /// <summary>`2026-09-01T09:00:00Z` as `utc(2026, 9, 1, 9, 0, 0)`, in UTC and to the
-        /// second; null for a text that is no instant with an offset, or that holds a part of a second.</summary>
-        private static string? Instant(string text)
-        {
-            var culture = System.Globalization.CultureInfo.InvariantCulture;
-            if (text.IndexOf('T') != 10 || !(text.EndsWith("Z", StringComparison.Ordinal) || text.LastIndexOfAny(['+', '-']) > 10)
-                || !DateTimeOffset.TryParse(text, culture, System.Globalization.DateTimeStyles.None, out var parsed))
-                return null;
-            var utc = parsed.UtcDateTime;
-            return utc.Ticks % TimeSpan.TicksPerSecond != 0 ? null
-                : $"utc({utc.Year}, {utc.Month}, {utc.Day}, {utc.Hour}, {utc.Minute}, {utc.Second})";
-        }
-
-        private static string Fixture(EmScalarValue scalar, EmType type) =>
-            LeanText.IsPlain(scalar.Text) ? LeanText.Name(scalar.Text)
-            : throw new EmLeanException($"'{scalar.Text}' is no value of {type} and no name of a fixture", scalar.Line, scalar.Column);
+            EmFixtureReading fixture => fixture.Name,
+            EmGuidReading guid => guid.Value.ToString("D"),
+            _ => reading.ToString().Substring(reading.ToString().IndexOf(' ') + 1),
+        };
     }
 }

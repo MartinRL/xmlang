@@ -404,9 +404,9 @@ public class LifecycleTests
             new EmEventLifecycle("LobbyOpened", ["lobby"]),
             new EmEventLifecycle("GameStarted", ["started"]),
         });
-        lifecycle.Answer("StartGame", "absent").Should().Be("GameNotFound");
-        lifecycle.Answer("StartGame", "started").Should().Be("GameAlreadyStarted");
-        lifecycle.Answer("StartGame", "lobby").Should().BeNull();
+        lifecycle.Answer("StartGame", "absent").Should().Be(new EmAnswer.Refused("GameNotFound"));
+        lifecycle.Answer("StartGame", "started").Should().Be(new EmAnswer.Refused("GameAlreadyStarted"));
+        lifecycle.Answer("StartGame", "lobby").Should().Be(new EmAnswer.Taken());
     }
 
     // --- documents that pass ----------------------------------------------------------------
@@ -560,10 +560,10 @@ public class LifecycleTests
         game.Find("PlaceBid").Should().BeEquivalentTo(new EmCommandLifecycle(
             "PlaceBid", ["started"], null,
             new Dictionary<string, string> { ["lobby"] = "AuctionNotStarted", ["ended"] = "AuctionAlreadyEnded" }));
-        game.Answer("PlaceBid", "absent").Should().Be("AuctionNotFound");
-        game.Answer("PlaceBid", "lobby").Should().Be("AuctionNotStarted");
-        game.Answer("PlaceBid", "started").Should().BeNull("the command is taken there");
-        game.Answer("PlaceBid", "ended").Should().Be("AuctionAlreadyEnded");
+        game.Answer("PlaceBid", "absent").Should().Be(new EmAnswer.Refused("AuctionNotFound"));
+        game.Answer("PlaceBid", "lobby").Should().Be(new EmAnswer.Refused("AuctionNotStarted"));
+        game.Answer("PlaceBid", "started").Should().Be(new EmAnswer.Taken(), "the command is taken there");
+        game.Answer("PlaceBid", "ended").Should().Be(new EmAnswer.Refused("AuctionAlreadyEnded"));
     }
 
     [Theory]

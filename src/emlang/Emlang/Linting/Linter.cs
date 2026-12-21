@@ -22,7 +22,7 @@ public sealed record LintIssue(
 /// ported from the Go linter (command-without-event, orphan-rejection, slice-missing-event),
 /// the decider rules of RFC emlang-0002, the initiator rules of RFC emlang-0003/0005, the
 /// appendix rules of RFC emlang-0004, the seven type rules (<see cref="TypeAnalysis"/>), the
-/// nine lifecycle rules (<see cref="LifecycleAnalysis"/>) and the five invariant rules
+/// ten lifecycle rules (<see cref="LifecycleAnalysis"/>) and the six invariant rules
 /// (<see cref="InvariantAnalysis"/>). Every rule reads one YAML document (an
 /// <see cref="EmSubDoc"/>); "document order carries no meaning" — folds are found by
 /// reference, never by position.
@@ -48,6 +48,7 @@ public static class Linter
         ["em-lifecycle-missing"] = LintSeverity.Error,
         ["em-lifecycle-unknown"] = LintSeverity.Error,
         ["em-lifecycle-model"] = LintSeverity.Error,
+        ["em-lifecycle-rejection-as-step"] = LintSeverity.Error,
         ["em-scenario-contradicts-lifecycle"] = LintSeverity.Error,
         ["em-during-uncovered"] = LintSeverity.Error,
         ["em-fold-contradicts-lifecycle"] = LintSeverity.Error,
@@ -65,6 +66,7 @@ public static class Linter
         ["em-invariant-type"] = LintSeverity.Error,
         ["em-invariant-refused"] = LintSeverity.Error,
         ["em-invariant-only-phase"] = LintSeverity.Warning,
+        ["em-invariant-never-exercised"] = LintSeverity.Warning,
         ["em-derived-unused"] = LintSeverity.Warning,
     };
 

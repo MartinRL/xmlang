@@ -30,7 +30,7 @@ public class LintingTests
                 props: { hostPlayerId: Guid }
                 during: absent
                 otherwise: LobbyAlreadyOpen
-              - x: LobbyAlreadyOpen
+              - x: PackNotFound
               - e: Game / LobbyOpened
                 props: { gameId: Guid, hostPlayerId: Guid }
                 enters: lobby

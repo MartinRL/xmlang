@@ -185,17 +185,74 @@ public sealed record EmTypes(IReadOnlyList<EmEnum> Enums, IReadOnlyList<EmRecord
 
     /// <summary>The record a type names; null for every other type.</summary>
     public EmRecord? RecordOf(EmType? type) => type is EmRecordType named ? Record(named.Name) : null;
+
+    // Methods, not properties: the snapshot tests serialize data, never derivations.
+
+    /// <summary>Every declared name, enums and records together, in document order.</summary>
+    public IReadOnlyList<string> Names() =>
+        [.. Enums.Select(e => (e.Name, e.Line, e.Column)).Concat(Records.Select(r => (r.Name, r.Line, r.Column)))
+            .OrderBy(t => t.Line).ThenBy(t => t.Column).Select(t => t.Name)];
+
+    /// <summary>The declared names in an order a target can emit from the top: document
+    /// order, except that a record stands after the records its fields hold, in whatever
+    /// shape (`T`, `T?`, `T[]`, the value of a `map`). The dialect lets a record name a
+    /// record declared after it; a target that reads a file from the top (Lean, F#) does
+    /// not. Records that hold each other have no such order: they come last, as written, and
+    /// <see cref="Recursive"/> names them.</summary>
+    public IReadOnlyList<string> EmitOrder()
+    {
+        var (placed, unplaced) = Ordered();
+        return [.. placed, .. unplaced];
+    }
+
+    /// <summary>The records that hold each other (through any number of records), and the
+    /// records that hold one of those: what <see cref="EmitOrder"/> could not place. Empty for
+    /// the types of every document here. A record that holds only itself is not among them.</summary>
+    public IReadOnlyList<string> Recursive() => Ordered().Unplaced;
+
+    /// <summary>Repeatedly the first name, in document order, all of whose held records are
+    /// placed already (or are not declared at all, which the linter reports).</summary>
+    private (IReadOnlyList<string> Placed, IReadOnlyList<string> Unplaced) Ordered()
+    {
+        var waiting = Names().ToList();
+        var placed = new List<string>();
+        while (waiting.FirstOrDefault(name => Held(name).All(held => placed.Contains(held) || !waiting.Contains(held))) is { } next)
+        {
+            waiting.Remove(next);
+            placed.Add(next);
+        }
+
+        return (placed, waiting);
+    }
+
+    /// <summary>The other records a record holds in its fields; none for an enum.</summary>
+    private IEnumerable<string> Held(string name) =>
+        (Record(name)?.Fields ?? []).Select(field => field.Type switch
+        {
+            EmOptionalType optional => optional.Of,
+            EmListType list => list.Of,
+            EmMapType map => map.Value,
+            var type => type,
+        }).OfType<EmRecordType>().Select(record => record.Name).Where(held => held != name);
 }
 
 /// <summary>What one prop annotation says: `type [ = literal ] [ (@param) ]`.</summary>
 public sealed record EmAnnotation(EmType Type, EmLiteral? Default, bool IsParam);
 
 /// <summary>The type of a derived prop: `T`, or `T1, ..., Tn -> T`. Parameters are
-/// positional and have types, no names.</summary>
+/// positional and have types; a signature MAY also name them, each after its type
+/// (`Guid playerId -> int`): all of them, or none.</summary>
 public sealed record EmSignature(IReadOnlyList<EmType> Parameters, EmType Result)
 {
+    /// <summary>The names of the parameters, one for each in order, when the signature writes
+    /// them; null when it writes none. A predicate passes arguments by position either way:
+    /// the names are for a reader, and for a generator that declares the member (it cannot
+    /// from types alone).</summary>
+    public IReadOnlyList<string>? Names { get; init; }
+
     public override string ToString() =>
-        Parameters.Count == 0 ? Result.ToString() : $"{string.Join(", ", Parameters)} -> {Result}";
+        Parameters.Count == 0 ? Result.ToString()
+        : $"{string.Join(", ", Parameters.Select((type, i) => Names is null ? type.ToString() : $"{type} {Names[i]}"))} -> {Result}";
 }
 
 /// <summary>
@@ -311,22 +368,33 @@ public static class EmTypeSyntax
         }
     }
 
-    /// <summary>Parses the type of a derived prop: `T`, or `T1, ..., Tn -> T`.</summary>
+    /// <summary>Parses the type of a derived prop: `T`, or `T1, ..., Tn -> T`, where every
+    /// parameter may be followed by its name (`Guid playerId, int round -> bool`): all of
+    /// them, or none. The name stands after the type and not before it with a colon: `: `
+    /// ends a plain YAML scalar, which is why a quantifier's separator is a comma too.</summary>
     public static EmSignature? ParseSignature(string text, Func<string, EmType> resolve, out string? error)
     {
         error = null;
         try
         {
             var cursor = new Cursor(text.Trim());
-            var types = new List<EmType> { ParseType(cursor, resolve) };
-            cursor.SkipSpace();
-            if (cursor.AtEnd)
-                return new EmSignature([], types[0]);
-            while (cursor.TryEat(","))
+            var types = new List<EmType>();
+            var names = new List<string>();
+            void Parameter()
             {
                 types.Add(ParseType(cursor, resolve));
                 cursor.SkipSpace();
+                names.Add(cursor.ReadIdentifier());
+                cursor.SkipSpace();
             }
+
+            Parameter();
+            if (cursor.AtEnd)
+                return names[0].Length == 0
+                    ? new EmSignature([], types[0])
+                    : throw new SyntaxError($"`{names[0]}` follows the type and no `->` follows it: a derived prop without parameters is its type alone, and one with parameters is `T1 name1, ..., Tn nameN -> T`");
+            while (cursor.TryEat(","))
+                Parameter();
 
             if (!cursor.TryEat("->"))
                 throw new SyntaxError($"expected `->` and the result type at '{cursor.Rest}': a derived prop is `T`, or `T1, ..., Tn -> T`");
@@ -334,7 +402,17 @@ public static class EmTypeSyntax
             cursor.SkipSpace();
             if (!cursor.AtEnd)
                 throw Trailing(cursor);
-            return new EmSignature(types, result);
+
+            var named = names.Where(name => name.Length > 0).ToList();
+            if (named.Count == 0)
+                return new EmSignature(types, result);
+            if (named.Count != names.Count)
+                throw new SyntaxError($"{named.Count} of its {names.Count} parameters are named: name every parameter (`T1 name1, ..., Tn nameN -> T`) or none (`T1, ..., Tn -> T`)");
+            if (named.FirstOrDefault(ReservedWords.Contains) is { } reserved)
+                throw new SyntaxError($"`{reserved}` is a reserved word and cannot name a parameter");
+            if (named.GroupBy(name => name).FirstOrDefault(group => group.Count() > 1) is { } twice)
+                throw new SyntaxError($"two parameters are named `{twice.Key}`");
+            return new EmSignature(types, result) { Names = named };
         }
         catch (SyntaxError refused)
         {

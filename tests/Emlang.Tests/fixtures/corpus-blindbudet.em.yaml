@@ -101,6 +101,7 @@ slices:
           a total is never negative:                                            # row 29
             holds: all p in players, totalScore(p.playerId) >= 0
           a resolved lot shows its worth, and it is the worth of its card:      # row 31
-            holds: all l in lots, (l.resolved implies l.trueWorth is set)
-              and (not l.resolved implies l.trueWorth is none)
-              and (all w in l.trueWorth, w == l.lot.trueWorth)
+            holds:
+              - all l in lots, l.resolved implies l.trueWorth is set
+              - all l in lots, not l.resolved implies l.trueWorth is none
+              - all l in lots, all w in l.trueWorth, w == l.lot.trueWorth

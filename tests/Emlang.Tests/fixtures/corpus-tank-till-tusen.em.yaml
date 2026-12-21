@@ -88,4 +88,6 @@ slices:
           every stored solution replays to a value on its puzzle:               # row 46
             holds: all r at i in rounds, all (p, _) in r.solutions, solutionReplays(i, p)
           every round up to the current one has a start time and no later one has:   # row 47
-            holds: all r at i in rounds, (i <= currentRoundIndex implies r.startedAt is set) and (i > currentRoundIndex implies r.startedAt is none)
+            holds:
+              - all r at i in rounds, i <= currentRoundIndex implies r.startedAt is set
+              - all r at i in rounds, i > currentRoundIndex implies r.startedAt is none

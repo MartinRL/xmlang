@@ -196,6 +196,44 @@ public static class PredicateText
         return text.ToString();
     }
 
+    /// <summary>The text of a predicate on one line: every run of white space outside a quoted
+    /// string is one space, and none stands at either end. A predicate written over several
+    /// lines of YAML (folded, or in a block scalar) is then the sentence its author wrote, and
+    /// an offset into it is an offset a report can show.</summary>
+    public static string OneLine(string text)
+    {
+        var line = new StringBuilder(text.Length);
+        var quoted = false;
+        var pending = false;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (quoted)
+            {
+                line.Append(c);
+                if (c == '\\' && i + 1 < text.Length)
+                    line.Append(text[++i]);
+                else if (c == '"')
+                    quoted = false;
+                continue;
+            }
+
+            if (char.IsWhiteSpace(c))
+            {
+                pending = line.Length > 0;
+                continue;
+            }
+
+            if (pending)
+                line.Append(' ');
+            pending = false;
+            quoted = c == '"';
+            line.Append(c);
+        }
+
+        return line.ToString();
+    }
+
     public static string Of(Comparison comparison) => comparison switch
     {
         Comparison.Equal => "==",

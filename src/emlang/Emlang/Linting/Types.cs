@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Text.RegularExpressions;
 
 namespace Emlang.Linting;
 
@@ -55,13 +54,11 @@ internal sealed class Resolution
 /// </summary>
 internal sealed class TypeAnalysis
 {
-    private static readonly Regex DateTimeLiteral = new(
-        @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$", RegexOptions.Compiled);
-
     private readonly Dictionary<EmNode, IReadOnlyList<EmField>> fields = new(ByReference<EmNode>.Instance);
     private readonly Dictionary<EmNode, IReadOnlyList<EmDerived>> derived = new(ByReference<EmNode>.Instance);
     private readonly Dictionary<(EmElementType Type, string Name), List<EmNode>> steps = new();
     private readonly Dictionary<string, bool> kinds = new();
+    private readonly Dictionary<string, IReadOnlyList<string>> enumCases = new();
     private readonly HashSet<string> reached = [];
 
     public TypeAnalysis(EmSubDoc doc)
@@ -78,8 +75,12 @@ internal sealed class TypeAnalysis
         }
 
         foreach (var test in doc.Slices.SelectMany(s => s.Tests))
-            foreach (var element in test.Given.Concat(test.When).Concat(test.Then))
-                CheckTestElement(test, element);
+        {
+            foreach (var element in test.Given.Concat(test.When))
+                CheckTestElement(test, element, inThen: false);
+            foreach (var element in test.Then)
+                CheckTestElement(test, element, inThen: true);
+        }
 
         // A type name misspelled at its only use is one mistake: the prop names a type that is
         // not declared, and the declaration is then reached by nothing. Only the first is said.
@@ -128,8 +129,15 @@ internal sealed class TypeAnalysis
                 Add("em-type-malformed", EmTypeSyntax.TryScalar(entry.Name, out _)
                     ? $"type '{entry.Name}' has the name of a scalar"
                     : $"type '{entry.Name}' is not a PascalCase name", entry.Line, entry.Column);
-            else if (entry.Value is EmScalarValue { IsNull: false })
+            else if (entry.Value is EmScalarValue { IsNull: false } written)
+            {
                 kinds[entry.Name] = true;
+                // The cases too, before any field is read: a record field may default to a
+                // case (`colour: Colour = red`), of an enum declared before or after the
+                // record, and a default is held to its type as its field is read.
+                enumCases[entry.Name] = [.. written.Text.Split('|').Select(c => c.Trim())
+                    .Where(c => EmTypeSyntax.IsIdentifier(c) && !EmTypeSyntax.ReservedWords.Contains(c)).Distinct()];
+            }
             else if (entry.Value is EmMapValue { Entries.Count: > 0 })
                 kinds[entry.Name] = false;
             else
@@ -202,6 +210,13 @@ internal sealed class TypeAnalysis
             Reach(type);
             if (element.Type == EmElementType.State)
             {
+                // The empty state is the model in `absent`, and `absent` is no case of the
+                // phase enum: a default would be a second start, beside the `enters:` of the
+                // first event.
+                if (prop.Key == "phase" && field.Default is { } start)
+                    Add("em-type-default",
+                        $"{what} has the default `{start}`: while the model is absent its `phase` has no value (the position is `absent`, which is no case of `{type}`), and the phase a history starts in is the `enters:` of its first event. Delete the default",
+                        prop.Line, prop.Column);
                 if (type is EmRecordType)
                     Add("em-type-default",
                         $"{what} is a record (`{type}`), and the empty state has no value for it: a state prop of a record type is optional (`{type}?`)",
@@ -312,9 +327,9 @@ internal sealed class TypeAnalysis
             case (_, EmOptionalType optional):
                 return ValueOf(literal, optional.Of);
             case (EmNumberLiteral number, EmScalarType scalar) when scalar.IsNumeric():
-                return NumberProblem(number.Value, number.IsInteger, scalar, inRange: true);
+                return EmValues.NumberProblem(number.Value, number.IsInteger, scalar, inRange: true);
             case (EmEnumLiteral written, EmEnumType named):
-                var cases = Types.CasesOf(named);
+                var cases = Cases(named);
                 return cases.Contains(written.Case) ? null : $"'{written.Case}' is no case of {named.Name} ({string.Join(", ", cases)})";
             case (EmEnumLiteral written, _):
                 return $"'{written.Case}' is a bare word, and only an enum has cases";
@@ -324,7 +339,7 @@ internal sealed class TypeAnalysis
                     EmListType => "the only default of a list is `[]`",
                     EmMapType => "the only default of a map is `{}`",
                     EmRecordType => "a record has no literal; a state prop of a record type is optional",
-                    EmEnumType named => $"a case of {named.Name} is expected ({string.Join(", ", Types.CasesOf(named))})",
+                    EmEnumType named => $"a case of {named.Name} is expected ({string.Join(", ", Cases(named))})",
                     EmScalarType { Scalar: EmScalar.Guid or EmScalar.DateTimeOffset or EmScalar.DateOnly } scalar =>
                         $"`{EmTypeSyntax.NameOf(scalar.Scalar)}` has no literal: a state prop starts at its zero value, and a record field without a default must be given",
                     _ => "it is of another type",
@@ -332,19 +347,11 @@ internal sealed class TypeAnalysis
         }
     }
 
-    private static string? NumberProblem(decimal value, bool isInteger, EmScalarType scalar, bool inRange)
-    {
-        var text = value.ToString(CultureInfo.InvariantCulture);
-        if (scalar.Scalar != EmScalar.Decimal && (!isInteger || value != decimal.Truncate(value)))
-            return $"`{text}` is not a whole number";
-        if (scalar.Scalar == EmScalar.Int && (value < int.MinValue || value > int.MaxValue))
-            return $"`{text}` does not fit an `int`";
-        if (scalar.Scalar == EmScalar.Byte && (value < 0 || value > 255))
-            return $"`{text}` does not fit a `byte` (0..255)";
-        if (inRange && scalar.Range is { } range && !range.Contains(value))
-            return $"`{text}` is outside the range {range}";
-        return null;
-    }
+    /// <summary>The cases of an enum of `types:`. Known from the first pass over the section,
+    /// so a default may be held to them while the section is still being read (the model,
+    /// <see cref="Types"/>, exists only once all of it is).</summary>
+    private IReadOnlyList<string> Cases(EmEnumType named) =>
+        enumCases.TryGetValue(named.Name, out var declared) ? declared : [];
 
     /// <summary>Says how a map is reached from a type; null when none is.</summary>
     private string? MapWithin(EmType type, HashSet<string> visited)
@@ -414,6 +421,10 @@ internal sealed class TypeAnalysis
                 Add("em-invariant-malformed", $"{what}: '{entry.Key}' is not a name a predicate can read", entry.Line, entry.Column);
             else if (state.Props.Any(p => p.Key == entry.Key))
                 Add("em-invariant-malformed", $"{what} has the name of a prop of '{state.Name}': a predicate could not tell them apart", entry.Line, entry.Column);
+            else if (state.Props.FirstOrDefault(p => EmNames.NameKey(p.Key) == EmNames.NameKey(entry.Key)) is { } prop)
+                Add("em-invariant-malformed", $"{what} and the prop '{prop.Key}' differ only in case: a generator would give both one member name", entry.Line, entry.Column);
+            else if (read.FirstOrDefault(d => EmNames.NameKey(d.Name) == EmNames.NameKey(entry.Key)) is { } twin)
+                Add("em-invariant-malformed", $"{what} and the derived prop '{twin.Name}' differ only in case: a generator would give both one member name", entry.Line, entry.Column);
 
             EmSignature? signature = null;
             if (entry.Text is not { } text)
@@ -440,7 +451,7 @@ internal sealed class TypeAnalysis
 
     // --- values in tests -----------------------------------------------------------------
 
-    private void CheckTestElement(EmTest test, EmNode element)
+    private void CheckTestElement(EmTest test, EmNode element, bool inThen)
     {
         if (Declared(element) is not { } declared)
             return;
@@ -456,100 +467,11 @@ internal sealed class TypeAnalysis
                 continue;
             }
 
-            if (field.Type is { } type && ValueProblem(prop.Value, type, EmRange.IsLawOn(element.Type.Kind())) is { } problem)
+            // One reader: what a target renders is what is checked here (EmValues).
+            if (field.Type is { } type && EmValues.Read(prop.Value, type, Types, EmRange.IsLawOn(element.Type.Kind()), inThen) is EmNotAValue no)
                 Add("em-test-value-type",
-                    $"test \"{test.Name}\": prop '{prop.Key}' of {Describe(element)} is `{type}`, and {problem}",
+                    $"test \"{test.Name}\": prop '{prop.Key}' of {Describe(element)} is `{type}`, and {no.Problem}",
                     prop.Value.Line, prop.Value.Column);
-        }
-    }
-
-    /// <summary>Why a value written in a test is not a value of the declared type, as far as
-    /// the document alone can say; null when it is one, or when it is a bare word that names
-    /// a fixture (whether the fixture exists and what it holds is not in the document).</summary>
-    private string? ValueProblem(EmValue value, EmType type, bool rangeIsLaw)
-    {
-        var inner = type is EmOptionalType optional ? optional.Of : type;
-        switch (value)
-        {
-            case EmScalarValue { IsNull: true }:
-                return type is EmOptionalType or EmUnknownType ? null : $"`null` is not a value of it: only an optional (`{type}?`) can be none";
-            case EmScalarValue scalar:
-                return ScalarProblem(scalar, inner, rangeIsLaw);
-            case EmListValue list when inner is EmListType listType:
-                for (var i = 0; i < list.Items.Count; i++)
-                    if (ValueProblem(list.Items[i], listType.Of, rangeIsLaw) is { } problem)
-                        return $"item {i + 1}: {(listType.Of is EmScalarType or EmEnumType ? "" : $"an element is `{listType.Of}`, and ")}{problem}";
-                return null;
-            case EmListValue:
-                return inner is EmUnknownType ? null : "a list is not a value of it";
-            case EmMapValue mapping when inner is EmRecordType recordType && Types.Record(recordType.Name) is { } record:
-                foreach (var entry in mapping.Entries)
-                {
-                    if (record.Find(entry.Key) is not { } field)
-                        return $"record '{record.Name}' has no field '{entry.Key}' ({string.Join(", ", record.Fields.Select(f => f.Name))})";
-                    if (field.Type is { } fieldType && ValueProblem(entry.Value, fieldType, rangeIsLaw) is { } problem)
-                        return $"field '{entry.Key}' is `{fieldType}`, and {problem}";
-                }
-
-                return null;
-            case EmMapValue mapping when inner is EmMapType mapType:
-                foreach (var entry in mapping.Entries)
-                {
-                    var key = new EmScalarValue(entry.Key, false, false, entry.Line, entry.Column);
-                    if (ScalarProblem(key, mapType.Key, rangeIsLaw) is { } keyProblem)
-                        return $"key '{entry.Key}': a key is `{mapType.Key}`, and {keyProblem}";
-                    if (ValueProblem(entry.Value, mapType.Value, rangeIsLaw) is { } problem)
-                        return $"entry '{entry.Key}': a value is `{mapType.Value}`, and {problem}";
-                }
-
-                return null;
-            default:
-                return inner is EmUnknownType ? null : "a mapping is not a value of it";
-        }
-    }
-
-    private string? ScalarProblem(EmScalarValue value, EmType type, bool rangeIsLaw)
-    {
-        var text = value.Text;
-        var shown = value.IsQuoted ? $"the quoted string \"{text}\"" : $"`{text}`";
-        var isNumber = !value.IsQuoted && EmTypeSyntax.TryNumber(text, out _, out _);
-        var isBool = !value.IsQuoted && text is "true" or "false";
-        var isFixture = !value.IsQuoted && !isBool && EmTypeSyntax.IsIdentifier(text);
-        switch (type)
-        {
-            case EmUnknownType:
-            case EmScalarType { Scalar: EmScalar.String }:
-                return null;
-            case EmEnumType named:
-                var cases = Types.CasesOf(named);
-                return cases.Contains(text) ? null : $"'{text}' is no case of {named.Name} ({string.Join(", ", cases)})";
-            case EmListType or EmMapType or EmRecordType:
-                var shape = type is EmListType ? "a list" : type is EmMapType ? "a mapping" : "a record";
-                return isFixture ? null : $"{shown} is neither {shape} nor the name of a fixture";
-            case EmScalarType { Scalar: EmScalar.Bool }:
-                return isBool || isFixture ? null : $"{shown} is neither `true`, `false` nor the name of a fixture";
-            case EmScalarType scalar when scalar.IsNumeric():
-                if (isNumber)
-                {
-                    EmTypeSyntax.TryNumber(text, out var number, out var isInteger);
-                    return NumberProblem(number, isInteger, scalar, rangeIsLaw) is { } problem
-                        ? problem + (scalar.Range is not null && problem.Contains("outside") ? ", which is a law on an event, a state or a view" : "")
-                        : null;
-                }
-
-                return isFixture ? null : $"{shown} is neither a number nor the name of a fixture";
-            case EmScalarType { Scalar: EmScalar.Guid }:
-                return isFixture || (!isNumber && Guid.TryParse(text, out _)) ? null : $"{shown} is neither a Guid nor the name of a fixture";
-            case EmScalarType { Scalar: EmScalar.DateOnly }:
-                return isFixture || DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
-                    ? null
-                    : $"{shown} is neither a date (`yyyy-MM-dd`) nor the name of a fixture";
-            case EmScalarType { Scalar: EmScalar.DateTimeOffset }:
-                return isFixture || (DateTimeLiteral.IsMatch(text) && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
-                    ? null
-                    : $"{shown} is neither a date and time with its offset (`2026-09-01T09:00:00Z`) nor the name of a fixture";
-            default:
-                return null;
         }
     }
 

@@ -263,6 +263,69 @@ public record EmSpec(
             .LastOrDefault(enters => enters is { Count: > 0 });
     }
 
+    // --- what a second target reads (the Lean notation was the first to need them) -------------
+
+    /// <summary>The decision model a slice is of: the model whose state element it holds; else
+    /// the model of its command (the one its decision tests give); else the first model that
+    /// its tests give or pin as a state, or that writes an event its steps or its tests name
+    /// (a view slice is of the model whose events its projection tests fold). Null for a slice
+    /// that names none of these (a catalog view), and for a name that is no slice.</summary>
+    public string? ModelOf(string slice)
+    {
+        if (sources.SelectMany(d => d.Slices).FirstOrDefault(s => s.Name == slice) is not { } written)
+            return null;
+        if (written.Elements.FirstOrDefault(e => e.Type == EmElementType.State) is { } state)
+            return state.Name;
+        if (written.Elements.FirstOrDefault(e => e.Type == EmElementType.Command) is { } command && LifecycleOf(command.Name) is { } lifecycle)
+            return lifecycle.Model;
+        var states = written.Tests.SelectMany(t => t.Given.Concat(t.Then)).Where(e => e.Type == EmElementType.State).Select(e => e.Name);
+        var events = written.Elements.Concat(written.Tests.SelectMany(t => t.Given)).Where(e => e.Type == EmElementType.Event).Select(e => e.Name);
+        return states.Concat(events.Select(name => Lifecycles.FirstOrDefault(l => l.Events.Any(e => e.Event == name))?.Model))
+            .FirstOrDefault(model => model is not null && Lifecycles.Any(l => l.Model == model));
+    }
+
+    /// <summary>The typed props of a step as it is written: the props of THIS occurrence, each
+    /// with its annotation parsed (type, default, `(@param)`), in the order written. An
+    /// element is declared by its richest occurrence (<see cref="Elements"/>); a target that
+    /// prints a slice step by step wants each step's own, and need not parse an annotation
+    /// again. Empty for an initiator, for an occurrence without props, and for a node that is
+    /// no step of this document (an element of a test: see <see cref="Declaring"/>).</summary>
+    public IReadOnlyList<EmField> FieldsOf(EmNode step)
+    {
+        foreach (var source in sources)
+            if (Resolution.Of(source).Types.Fields(step) is { Count: > 0 } typed)
+                return typed;
+        return [];
+    }
+
+    /// <summary>The step that declares what a test element names, as the linter looks it up:
+    /// the `steps` occurrence of that kind and name with the most props, among those in the
+    /// element's swimlane when there are any. Null when no step writes the element.</summary>
+    public EmNode? Declaring(EmNode element) =>
+        sources.Select(source => Resolution.Of(source).Types.Declared(element)).FirstOrDefault(declared => declared is not null);
+
+    /// <summary>Every prop of a test element, read against the type its element declares in
+    /// `steps` (<see cref="EmValues.Read"/>): what each value IS. <paramref name="inThen"/>
+    /// says the element stands in a `then`, where `minted` pins presence; a range is a law on
+    /// an event, a state and a view, and not on a command. It is the linter's own reading: a
+    /// value the linter reports (`em-test-value-type`, `em-test-prop-undeclared`) reads as
+    /// <see cref="EmNotAValue"/>, and a document that lints has none.</summary>
+    public IReadOnlyList<EmPropReading> Read(EmNode element, bool inThen)
+    {
+        var declared = Declaring(element) is { } declaring ? FieldsOf(declaring) : [];
+        var rangeIsLaw = EmRange.IsLawOn(element.Type.Kind());
+        return [.. element.Props.Select(prop =>
+        {
+            var field = declared.FirstOrDefault(f => f.Name == prop.Key);
+            EmReading reading = field is null
+                ? new EmNotAValue("its element declares no prop of that name") { Line = prop.Value.Line, Column = prop.Value.Column }
+                : field.Type is null
+                    ? new EmNotAValue("the annotation of its prop is not in the type grammar") { Line = prop.Value.Line, Column = prop.Value.Column }
+                    : EmValues.Read(prop.Value, field.Type, Types, rangeIsLaw, inThen);
+            return new EmPropReading(prop, field, reading);
+        })];
+    }
+
     /// <summary>The prefix before the FIRST slash is the lane; both sides are trimmed so
     /// "host /Auction catalog" and "State / Game" normalize alike.</summary>
     public static (string Lane, string Name) Split(string reference)

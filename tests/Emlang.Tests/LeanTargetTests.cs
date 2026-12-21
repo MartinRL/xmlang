@@ -115,7 +115,7 @@ public class LeanTargetTests
 
         // One row per command, one cell per position, absent first: `taken`, or the rejection.
         var rows = lifecycle.Commands.Select(command => $"  {command.Command}: " + string.Join(", ",
-            lifecycle.Row(command.Command).Select(cell => cell.Value ?? "taken")));
+            lifecycle.Row(command.Command).Select(cell => cell.Value.ToString())));
         LeanTarget.Document(text, Small).Text.Should().Contain("\nmatrix\n" + string.Join("\n", rows) + "\n");
     }
 
@@ -199,8 +199,8 @@ public class LeanTargetTests
         text.Should().Contain("approverId: Guid param,")
             .And.Contain("    enters: [submitted, approved]\n")
             .And.Contain("heldFromPhase: none");
-        // A lifecycle rejection that is also written as an `x:` step is printed as written.
-        text.Should().Contain("    otherwise: InvoiceNotDraft\n  x: InvoiceNotFound\n  x: InvoiceNotDraft\n");
+        // A lifecycle rejection is no step of a slice (em-lifecycle-rejection-as-step): the body's own follow.
+        text.Should().Contain("    otherwise: InvoiceNotDraft\n  x: ConcurrentEdit\n").And.NotContain("  x: InvoiceNotFound\n");
     }
 
     [Fact]

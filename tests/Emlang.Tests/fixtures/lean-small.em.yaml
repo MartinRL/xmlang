@@ -1,0 +1,202 @@
+# The fixture of the Lean target (tests/Emlang.Tests/LeanTargetTests.cs): a document small
+# enough to read whole, that still holds one of everything the target prints. A counter that
+# is opened, counted up within a limit and closed. `by` and `at` are fields on purpose: words
+# Lean keeps for itself. The text `em lean` gives for it is pinned in lean-small.lean, and
+# that text elaborates (kvissig.se, prototypes/lean/s8-generated-bench).
+types:
+  Phase: open | closed
+  Mark: { by: Guid, at: DateTimeOffset, note: string? = none }
+  Tally:
+    counts: map<Guid, int (0..)> = {}
+    marks: Mark[] = []
+    limit: int (1..100) = 10
+    closed: bool = false
+
+slices:
+  ✍️ Open Counter:
+    steps:
+      - a: 🧑 Owner /Start
+      - c: OpenCounter
+        props:
+          label: string
+          limit: int (1..100)
+        during: absent
+        otherwise: CounterAlreadyOpen
+      - x: LimitOutOfRange
+      - e: Counter / CounterOpened
+        props:
+          counterId: Guid
+          ownerId: Guid
+          label: string
+          limit: int (1..100)
+          openedAt: DateTimeOffset
+        enters: open
+      - v: Count
+    tests:
+      a counter can be opened:
+        given:
+          - s: Counter
+        when:
+          - c: OpenCounter
+            props: { label: "Visitors: today", limit: 3 }
+        then:
+          - e: Counter / CounterOpened
+            props: { counterId: minted, label: "Visitors: today", limit: 3, openedAt: openedAt }
+      a limit below one is refused:
+        given:
+          - s: Counter
+        when:
+          - c: OpenCounter
+            props: { label: x, limit: -1 }
+        then:
+          - x: LimitOutOfRange
+
+  ✍️ Count Up:
+    steps:
+      - a: 🧑 Owner /Count
+      - c: CountUp
+        props:
+          counterId: Guid
+          ownerId: Guid
+          note: string?
+        during: open
+        otherwise: { closed: CounterClosed }
+      - x: LimitReached
+      - e: Counter / Counted
+        props:
+          counterId: Guid
+          ownerId: Guid
+          at: DateTimeOffset
+          note: string?
+      - v: Count
+    tests:
+      counting adds a mark:
+        given:
+          - s: Counter
+            props:
+              phase: open
+              tally: oneMark
+              owners: [anna]
+        when:
+          - c: CountUp
+            props: { counterId: counterId, ownerId: anna, note: null }
+        then:
+          - e: Counter / Counted
+            props: { ownerId: anna, at: now }
+      a closed counter does not count:
+        given:
+          - s: Counter
+            props: { phase: closed }
+        when:
+          - c: CountUp
+            props: { counterId: counterId, ownerId: anna }
+        then:
+          - x: CounterClosed
+
+  ✍️ Close Counter:
+    steps:
+      - e: Counter / Counted
+      - v: Todo / Full counters
+      - auto: ⚙️ System / Close when full
+      - c: CloseCounter
+        props:
+          counterId: Guid
+        during: open
+        otherwise: CounterClosed
+      - e: Counter / CounterShut
+        props:
+          counterId: Guid
+          total: int (0..)
+        enters: closed
+      - v: Count
+    tests:
+      a full counter is closed:
+        given:
+          - s: Counter
+            props: { phase: open, tally: fullTally }
+        when:
+          - c: CloseCounter
+            props: { counterId: counterId }
+        then:
+          - e: Counter / CounterShut
+            props: { total: 3 }
+
+  👀 Count:
+    steps:
+      - v: Count
+        props:
+          label: string
+          total: int (0..)
+          open: bool
+    tests:
+      the count shows the label and the total:
+        given:
+          - e: Counter / CounterOpened
+            props: { label: Visitors, limit: 3 }
+          - e: Counter / Counted
+            props: { ownerId: anna }
+        then:
+          - v: Count
+            props: { label: Visitors, total: 1, open: true }
+
+  📋 Full Counters:
+    - v: Todo / Full counters
+      props:
+        full: Guid[]
+
+  👀 Decision Model:
+    steps:
+      - s: Counter
+        absent: CounterNotFound
+        props:
+          counterId: Guid
+          phase: Phase
+          label: string
+          tally: Tally?
+          owners: Guid[]
+          closedBy: Guid?
+          spare: int (-1..) = -1
+        derived:
+          total: int
+          countOf: Guid -> int
+        invariants:
+          the total stays within the limit:
+            holds: all t in tally, 0 <= total <= t.limit
+          a closed counter says so and an open one does not:
+            holds:
+              - phase == closed implies (any t in tally, t.closed)
+              - phase == open implies (all t in tally, not t.closed)
+          every mark is by an owner, and nobody counts past the limit:
+            during: open
+            holds:
+              - all t in tally, all m in t.marks, m.by in owners
+              - all t in tally, all (who, n) in t.counts, n <= t.limit and countOf(who) == n
+              - all t in tally, count(m in t.marks where m.note is set) <= count(t.marks)
+              - all t in tally, all m at i in t.marks where i > 0, any o in owners, o == m.by
+              - all c in closedBy, all t in tally, c in t.counts
+    tests:
+      an opened counter is open:
+        given:
+          - e: Counter / CounterOpened
+            props: { label: Visitors, limit: 3 }
+        then:
+          - s: Counter
+            props: { phase: open, label: Visitors }
+      a count is folded into the tally:
+        given:
+          - e: Counter / CounterOpened
+            props: { label: Visitors, limit: 3 }
+          - e: Counter / Counted
+            props: { ownerId: anna, at: now }
+        then:
+          - s: Counter
+            props: { phase: open, tally: oneMark }
+      a closed counter is closed:
+        given:
+          - e: Counter / CounterOpened
+            props: { label: Visitors, limit: 3 }
+          - e: Counter / CounterShut
+            props: { total: 0 }
+        then:
+          - s: Counter
+            props: { phase: closed }

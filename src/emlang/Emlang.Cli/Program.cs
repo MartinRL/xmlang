@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Text;
+using Emlang;
+using Emlang.Lean;
 using Emlang.Linting;
 
 // em — the .NET clone of the Go emlang CLI (github.com/emlang-project/emlang).
@@ -9,6 +11,9 @@ using Emlang.Linting;
 // Go CLI leaves to map iteration order).
 // Phase 2: fmt (-w, --keys short|long, fmt.keys config) + stdin '-' everywhere.
 // Like the reference, fmt renders from the AST — comments are dropped.
+// The dialect adds matrix: the command-by-position matrix of each decision model.
+// And lean: the document in the Lean notation a proof bench elaborates (a second target of
+// the one reader; the first is the application's C# generator).
 
 Console.OutputEncoding = Encoding.UTF8;
 // Byte parity with the Go CLI, which emits \n on every platform.
@@ -39,6 +44,10 @@ switch (remaining[0])
         return CmdLint(remaining.Skip(1).ToArray(), configPath);
     case "fmt":
         return CmdFmt(remaining.Skip(1).ToArray(), configPath);
+    case "matrix":
+        return CmdMatrix(remaining.Skip(1).ToArray());
+    case "lean":
+        return CmdLean(remaining.Skip(1).ToArray(), configPath);
     default:
         Console.Error.WriteLine($"Unknown command: {remaining[0]}");
         PrintUsage();
@@ -80,33 +89,11 @@ static (IReadOnlyList<string> LintIgnore, string FmtKeys)? LoadConfig(string con
 
     try
     {
-        var stream = new YamlDotNet.RepresentationModel.YamlStream();
-        stream.Load(new StringReader(File.ReadAllText(path)));
-        var rules = new List<string>();
-        var fmtKeys = "";
-        if (stream.Documents.Count > 0
-            && stream.Documents[0].RootNode is YamlDotNet.RepresentationModel.YamlMappingNode root)
-        {
-            if (root.Children.TryGetValue("lint", out var lintNode)
-                && lintNode is YamlDotNet.RepresentationModel.YamlMappingNode lint
-                && lint.Children.TryGetValue("ignore", out var ignoreNode)
-                && ignoreNode is YamlDotNet.RepresentationModel.YamlSequenceNode ignore)
-            {
-                foreach (var rule in ignore.Children)
-                    rules.Add(rule.ToString());
-            }
-
-            if (root.Children.TryGetValue("fmt", out var fmtNode)
-                && fmtNode is YamlDotNet.RepresentationModel.YamlMappingNode fmt
-                && fmt.Children.TryGetValue("keys", out var keysNode))
-            {
-                fmtKeys = keysNode.ToString();
-            }
-        }
-
-        return (rules, fmtKeys);
+        // The library reads the configuration document; the CLI only finds the file.
+        var config = LintConfig.Parse(File.ReadAllText(path));
+        return (config.Ignore, config.FmtKeys);
     }
-    catch (YamlDotNet.Core.YamlException ex)
+    catch (EmSyntaxException ex)
     {
         Console.Error.WriteLine($"Error loading config: parsing config {path}: {ex.Message}");
         return null;
@@ -135,6 +122,11 @@ static void PrintUsage()
     Console.WriteLine("  lint <file>          Lint a YAML source file for issues (use - for stdin)");
     Console.WriteLine("  fmt <file>           Format a YAML source file (use - for stdin, -w for in-place)");
     Console.WriteLine("                       --keys short|long: override key style");
+    Console.WriteLine("  matrix <file>        Print the command-by-position matrix of each decision model");
+    Console.WriteLine("  lean <file>          Print the document in the Lean notation (em_model), with its matrix");
+    Console.WriteLine("                       -o <file>: write there; --namespace <Name>: the model's namespace;");
+    Console.WriteLine("                       --notation <Module>, --import <Module>: what the file imports;");
+    Console.WriteLine("                       --invariants: only one Prop per declared invariant");
     Console.WriteLine("  version              Print version information");
     Console.WriteLine("  help                 Show this help message");
 }
@@ -181,6 +173,14 @@ static int CmdParse(string[] args)
 
     foreach (var subDoc in document.SubDocs)
     {
+        if (subDoc.Types.Count > 0)
+        {
+            Console.WriteLine();
+            Console.WriteLine($"Types: {subDoc.Types.Count} type(s)");
+            foreach (var type in subDoc.Types)
+                Console.WriteLine($"    {type.Name}: {FormatValue(type.Value)}");
+        }
+
         foreach (var slice in subDoc.Slices)
         {
             Console.WriteLine();
@@ -214,7 +214,7 @@ static void PrintTest(EmTest test)
     PrintTestSection("Then", test.Then);
 }
 
-static void PrintTestSection(string label, IReadOnlyList<EmElement> elements)
+static void PrintTestSection(string label, IReadOnlyList<EmNode> elements)
 {
     if (elements.Count == 0)
         return;
@@ -223,7 +223,7 @@ static void PrintTestSection(string label, IReadOnlyList<EmElement> elements)
         PrintElement("    ", element);
 }
 
-static void PrintElement(string indent, EmElement element)
+static void PrintElement(string indent, EmNode element)
 {
     var swimlane = element.Swimlane.Length == 0 ? "" : element.Swimlane + "/";
     Console.WriteLine($"{indent}{element.Type.Display()}: {swimlane}{element.Name}");
@@ -234,17 +234,21 @@ static void PrintElement(string indent, EmElement element)
         foreach (var prop in element.Props)
             Console.WriteLine($"{indent}    {prop.Key}: {FormatValue(prop.Value)}");
     }
+
+    foreach (var key in new[] { element.Derived, element.Invariants }.OfType<EmProp>())
+        Console.WriteLine($"{indent}  {key.Key}: {FormatValue(key.Value)}");
 }
 
 // Go fmt's %v: scalars verbatim, sequences as [a b c], mappings as map[k:v].
-static string FormatValue(object? value) => value switch
+static string FormatValue(EmValue value) => value switch
 {
-    IReadOnlyList<KeyValuePair<string, object?>> mapping =>
-        "map[" + string.Join(" ", mapping.Select(e => $"{e.Key}:{FormatValue(e.Value)}")) + "]",
-    IReadOnlyList<object?> sequence =>
-        "[" + string.Join(" ", sequence.Select(FormatValue)) + "]",
-    null => "<nil>",
-    _ => value.ToString() ?? "",
+    EmMapValue mapping =>
+        "map[" + string.Join(" ", mapping.Entries.Select(e => $"{e.Key}:{FormatValue(e.Value)}")) + "]",
+    EmListValue sequence =>
+        "[" + string.Join(" ", sequence.Items.Select(FormatValue)) + "]",
+    EmScalarValue { IsNull: true } => "<nil>",
+    EmScalarValue scalar => scalar.Text,
+    _ => "",
 };
 
 static int CmdLint(string[] args, string configPath)
@@ -280,6 +284,121 @@ static int CmdLint(string[] args, string configPath)
     Console.WriteLine($"Summary: {errorCount} error(s), {warningCount} warning(s)");
 
     return errorCount > 0 ? 1 : 0;
+}
+
+static int CmdMatrix(string[] args)
+{
+    if (args.Length < 1)
+    {
+        Console.Error.WriteLine("Usage: em matrix <file>");
+        return 1;
+    }
+
+    if (ParseFile(args[0], out _) is not { } document)
+        return 1;
+
+    Console.Out.Write(EmMatrix.Render(document));
+    return 0;
+}
+
+// The Lean target. A document with a lint error is not generated from: the findings are
+// printed as `em lint` prints them. What the tool wants said beside the file goes to stderr.
+static int CmdLean(string[] args, string configPath)
+{
+    var (output, @namespace, notation, invariants) = ("", "", "", false);
+    var imports = new List<string>();
+    var files = new List<string>();
+    for (var i = 0; i < args.Length; i++)
+    {
+        switch (args[i])
+        {
+            case "-o" or "--output" when i + 1 < args.Length:
+                output = args[++i];
+                break;
+            case "--namespace" when i + 1 < args.Length:
+                @namespace = args[++i];
+                break;
+            case "--notation" when i + 1 < args.Length:
+                notation = args[++i];
+                break;
+            case "--import" when i + 1 < args.Length:
+                imports.Add(args[++i]);
+                break;
+            case "--invariants":
+                invariants = true;
+                break;
+            default:
+                files.Add(args[i]);
+                break;
+        }
+    }
+
+    if (files.Count != 1 || files[0] == "-")
+    {
+        Console.Error.WriteLine("Usage: em lean <file> [-o <file>] [--namespace <Name>] [--notation <Module>] [--import <Module>]... [--invariants]");
+        return 1;
+    }
+
+    if (LoadConfig(configPath) is not { } config)
+        return 1;
+    string text;
+    try
+    {
+        text = File.ReadAllText(files[0]);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"Error reading input: {ex.Message}");
+        return 1;
+    }
+
+    var name = Path.GetFileName(files[0]);
+    try
+    {
+        var errors = Linter.Lint(EmAst.Parse(text), config.LintIgnore).Where(i => i.Severity == LintSeverity.Error).ToList();
+        if (errors.Count > 0)
+        {
+            foreach (var issue in errors)
+                Console.Error.WriteLine($"{files[0]}:{issue.Line}:{issue.Column}: {issue.Severity.Display()}: {issue.Message} [{issue.Rule}]");
+            Console.Error.WriteLine($"{name}: {errors.Count} lint error(s); nothing is generated from a document that does not lint");
+            return 1;
+        }
+
+        // The default namespace is the file's stem in PascalCase: blindbudet.em.yaml is Blindbudet.
+        var stem = name.Split('.')[0];
+        var options = new LeanOptions(@namespace.Length > 0
+            ? @namespace
+            : string.Concat(stem.Split('-', '_').Where(part => part.Length > 0).Select(part => char.ToUpperInvariant(part[0]) + part[1..])))
+        {
+            Source = name,
+            Imports = imports,
+        };
+        if (notation.Length > 0)
+            options = options with { Notation = notation };
+        var generated = invariants ? LeanTarget.Invariants(text, options) : LeanTarget.Document(text, options);
+        foreach (var note in generated.Notes)
+            Console.Error.WriteLine($"{name}: {note}");
+        if (output.Length > 0)
+            File.WriteAllText(output, generated.Text);
+        else
+            Console.Out.Write(generated.Text);
+        return 0;
+    }
+    catch (FormatException ex)
+    {
+        Console.Error.WriteLine($"Parse error in {files[0]}: {ex.Message}");
+        return 1;
+    }
+    catch (EmLeanException ex)
+    {
+        Console.Error.WriteLine($"{files[0]}:{ex.Line}:{ex.Column}: no Lean rendering: {ex.Message}");
+        return 1;
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"Error writing {output}: {ex.Message}");
+        return 1;
+    }
 }
 
 static int CmdFmt(string[] args, string configPath)

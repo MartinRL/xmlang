@@ -29,7 +29,7 @@ Rule of thumb: if the sentence says what the system does, it is emlang. If it sa
 ### Packages
 
 **Event Model (emlang)**
-- **Emlang** — One line-aware reader of the YAML (`EmAst`), the linter (types, lifecycle, invariants), the formatter, and the same document as data (`EmSpec`, through `EmParser`): elements with typed props, the root `types:` section, the declared lifecycle, and invariants as checked predicate trees. It targets `netstandard2.0`, so an application's source generator reads a spec with the code the linter runs.
+- **Emlang** — One line-aware reader of the YAML (`EmAst`), the linter (types, lifecycle, invariants), the formatter, and the same document as data (`EmSpec`, through `EmParser`): elements with typed props, the root `types:` section, the declared lifecycle, and invariants as checked predicate trees. For a target it also holds the one reader of scenario values (`EmValues`: what a value written in a test IS, the function the linter checks with), the model a slice is of, the typed props of each step, and `types:` in an order that can be emitted. It targets `netstandard2.0`, so an application's source generator reads a spec with the code the linter runs.
 - **Emlang.Cli** — `em` command-line tool. `em parse`, `em lint`, `em fmt`, `em matrix` (the command-by-position matrix of each decision model) and `em lean` (the document in the Lean notation a proof bench elaborates), with support for stdin and formatting options.
 
 **Experience Model (xmlang)**
@@ -111,7 +111,7 @@ var findings = XmLinter.Lint(xm, em);
 // whose event last advanced her are the application's to supply.
 var buyer = XmResolver.PersonaFor(em, xm, rolesActedIn: ["buyer"]);
 var shown = XmResolver.Resolve(em, xm, new XmSituation(buyer, new XmPosition.In("Order", "paid"), LastSlice: "Pay"));
-var heading = XmLabels.Of(xm, locale: null, shown.Current!);
+var heading = XmLabels.Of(xm, locale: null, shown.Current!.Name);
 ```
 
 ## Versioning

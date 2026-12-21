@@ -1,30 +1,41 @@
 namespace RequestSample.Domain;
 
+// The vocabulary of Specs/time-off.em.yaml. This sample carries no generator: the records and
+// the guards below are written by hand, in the shape a generator derives from the spec.
+
 public abstract record RequestCommand;
 public sealed record SubmitRequest(Guid EmployeeId, DateOnly StartDate, DateOnly EndDate, string Reason) : RequestCommand;
 public sealed record AssignReviewer(Guid RequestId, Guid ManagerId) : RequestCommand;
-public sealed record ApproveRequest(Guid RequestId) : RequestCommand;
-public sealed record RejectRequest(Guid RequestId, string Reason) : RequestCommand;
+public sealed record ApproveRequest(Guid RequestId, Guid ManagerId) : RequestCommand;
+public sealed record RejectRequest(Guid RequestId, Guid ManagerId, string Reason) : RequestCommand;
 
 public abstract record RequestEvent;
-public sealed record Created(Guid RequestId, Guid EmployeeId, DateOnly StartDate, DateOnly EndDate, string Reason, DateTimeOffset CreatedAt) : RequestEvent;
+public sealed record Created(Guid RequestId, Guid EmployeeId, DateOnly StartDate, DateOnly EndDate, string Reason, Guid CreatedBy, DateTimeOffset CreatedAt) : RequestEvent;
 public sealed record ReviewerAssigned(Guid RequestId, Guid ManagerId, DateTimeOffset AssignedAt) : RequestEvent;
-public sealed record Approved(Guid RequestId, DateTimeOffset ApprovedAt) : RequestEvent;
-public sealed record Rejected(Guid RequestId, string Reason, DateTimeOffset RejectedAt) : RequestEvent;
+public sealed record Approved(Guid RequestId, Guid ApprovedBy, DateTimeOffset ApprovedAt) : RequestEvent;
+public sealed record Rejected(Guid RequestId, string Reason, Guid RejectedBy, DateTimeOffset RejectedAt) : RequestEvent;
 
-// Railway-oriented programming: every command can take multiple error paths
+// Railway-oriented programming: a command ends in events or in exactly one named rejection.
 public abstract record RequestError;
-public sealed record StartDateAfterEndDate : RequestError;
+
+// Lifecycle rejections: named by `absent:` and `otherwise:` in the spec. The guard in Decide
+// returns them, and nothing else does.
 public sealed record RequestNotFound : RequestError;
-public sealed record NotInAwaitingReviewState : RequestError;
-public sealed record RequestAlreadyDecided : RequestError;
-public sealed record ManagerNotAssigned : RequestError;
+public sealed record RequestAlreadySubmitted : RequestError;
+public sealed record RequestNotPending : RequestError;
+public sealed record RequestNotAwaitingReview : RequestError;
+
+// Rejections of the bodies: guards on data.
+public sealed record InvalidDateRange : RequestError;
+public sealed record NotAssignedToYou : RequestError;
 
 public static class Decider
 {
+    /// <summary>The body folds the data; the phase is the one the event's `enters:` declares.</summary>
     public static RequestState Evolve(RequestState state, RequestEvent @event) =>
         @event switch
         {
+            // enters: pending
             Created e => state with
             {
                 RequestId = e.RequestId,
@@ -32,82 +43,106 @@ public static class Decider
                 StartDate = e.StartDate,
                 EndDate = e.EndDate,
                 Reason = e.Reason,
-                Status = RequestStatus.Pending,
-                CreatedAt = e.CreatedAt
+                CreatedAt = e.CreatedAt,
+                Phase = RequestPhase.Pending
             },
+            // enters: awaiting_review
             ReviewerAssigned e => state with
             {
                 ManagerId = e.ManagerId,
-                Status = RequestStatus.AwaitingReview
+                Phase = RequestPhase.AwaitingReview
             },
+            // enters: approved
             Approved e => state with
             {
-                Status = RequestStatus.Approved,
-                ApprovedAt = e.ApprovedAt
+                ApprovedAt = e.ApprovedAt,
+                Phase = RequestPhase.Approved
             },
+            // enters: rejected
             Rejected e => state with
             {
-                Status = RequestStatus.Rejected,
                 RejectionReason = e.Reason,
-                RejectedAt = e.RejectedAt
+                RejectedAt = e.RejectedAt,
+                Phase = RequestPhase.Rejected
             },
-            _ => state
+            _ => throw new ArgumentOutOfRangeException(nameof(@event))
         };
 
+    /// <summary>The guard, as the lifecycle declares it and in its fixed order: absent first,
+    /// then the phase, then the body. Every position is listed for every command; a body runs
+    /// only where its command's `during:` says the command is taken.</summary>
     public static OneOf<RequestEvent[], RequestError> Decide(
         RequestState state,
         RequestCommand command,
         DateTimeOffset now) =>
         command switch
         {
-            // Happy path: create request
-            // Error path: start ≥ end (date range)
-            SubmitRequest c => c.StartDate >= c.EndDate
-                ? new StartDateAfterEndDate()
-                : new RequestEvent[]
-                {
-                    new Created(Guid.NewGuid(), c.EmployeeId, c.StartDate, c.EndDate, c.Reason, now)
-                },
+            // during: absent, otherwise: RequestAlreadySubmitted
+            SubmitRequest c => state.Phase switch
+            {
+                RequestPhase.NotCreated => Submit(c, now),
+                RequestPhase.Pending or RequestPhase.AwaitingReview or RequestPhase.Approved or RequestPhase.Rejected
+                    => Refuse(new RequestAlreadySubmitted()),
+                _ => throw new ArgumentOutOfRangeException(nameof(state))
+            },
 
-            // Happy path: assign reviewer
-            // Error paths: request doesn't exist, or wrong state
-            AssignReviewer c => state.RequestId == Guid.Empty
-                ? new RequestNotFound()
-                : state.Status != RequestStatus.Pending
-                    ? new RequestAlreadyDecided()
-                    : new RequestEvent[]
-                    {
-                        new ReviewerAssigned(c.RequestId, c.ManagerId, now)
-                    },
+            // during: pending, otherwise: RequestNotPending
+            AssignReviewer c => state.Phase switch
+            {
+                RequestPhase.NotCreated => Refuse(new RequestNotFound()),
+                RequestPhase.Pending => Assign(c, now),
+                RequestPhase.AwaitingReview or RequestPhase.Approved or RequestPhase.Rejected
+                    => Refuse(new RequestNotPending()),
+                _ => throw new ArgumentOutOfRangeException(nameof(state))
+            },
 
-            // Happy path: approve request
-            // Error paths: not found, not in review state, no manager assigned
-            ApproveRequest c => state.RequestId == Guid.Empty
-                ? new RequestNotFound()
-                : state.Status != RequestStatus.AwaitingReview
-                    ? new NotInAwaitingReviewState()
-                    : state.ManagerId == Guid.Empty
-                        ? new ManagerNotAssigned()
-                        : new RequestEvent[]
-                        {
-                            new Approved(c.RequestId, now)
-                        },
+            // during: awaiting_review, otherwise: RequestNotAwaitingReview
+            ApproveRequest c => state.Phase switch
+            {
+                RequestPhase.NotCreated => Refuse(new RequestNotFound()),
+                RequestPhase.AwaitingReview => Approve(state, c, now),
+                RequestPhase.Pending or RequestPhase.Approved or RequestPhase.Rejected
+                    => Refuse(new RequestNotAwaitingReview()),
+                _ => throw new ArgumentOutOfRangeException(nameof(state))
+            },
 
-            // Happy path: reject request
-            // Error paths: not found, not in review state, no manager assigned
-            RejectRequest c => state.RequestId == Guid.Empty
-                ? new RequestNotFound()
-                : state.Status != RequestStatus.AwaitingReview
-                    ? new NotInAwaitingReviewState()
-                    : state.ManagerId == Guid.Empty
-                        ? new ManagerNotAssigned()
-                        : new RequestEvent[]
-                        {
-                            new Rejected(c.RequestId, c.Reason, now)
-                        },
+            // during: awaiting_review, otherwise: RequestNotAwaitingReview
+            RejectRequest c => state.Phase switch
+            {
+                RequestPhase.NotCreated => Refuse(new RequestNotFound()),
+                RequestPhase.AwaitingReview => Reject(state, c, now),
+                RequestPhase.Pending or RequestPhase.Approved or RequestPhase.Rejected
+                    => Refuse(new RequestNotAwaitingReview()),
+                _ => throw new ArgumentOutOfRangeException(nameof(state))
+            },
 
-            _ => new RequestNotFound()
+            _ => throw new ArgumentOutOfRangeException(nameof(command))
         };
+
+    // --- the bodies: no guard on absent or on the phase is left in them ----------------------
+
+    private static OneOf<RequestEvent[], RequestError> Submit(SubmitRequest c, DateTimeOffset now) =>
+        c.StartDate >= c.EndDate
+            ? new InvalidDateRange()
+            : new RequestEvent[]
+            {
+                new Created(Guid.NewGuid(), c.EmployeeId, c.StartDate, c.EndDate, c.Reason, c.EmployeeId, now)
+            };
+
+    private static OneOf<RequestEvent[], RequestError> Assign(AssignReviewer c, DateTimeOffset now) =>
+        new RequestEvent[] { new ReviewerAssigned(c.RequestId, c.ManagerId, now) };
+
+    private static OneOf<RequestEvent[], RequestError> Approve(RequestState state, ApproveRequest c, DateTimeOffset now) =>
+        state.ManagerId != c.ManagerId
+            ? new NotAssignedToYou()
+            : new RequestEvent[] { new Approved(c.RequestId, c.ManagerId, now) };
+
+    private static OneOf<RequestEvent[], RequestError> Reject(RequestState state, RejectRequest c, DateTimeOffset now) =>
+        state.ManagerId != c.ManagerId
+            ? new NotAssignedToYou()
+            : new RequestEvent[] { new Rejected(c.RequestId, c.Reason, c.ManagerId, now) };
+
+    private static OneOf<RequestEvent[], RequestError> Refuse(RequestError rejection) => rejection;
 }
 
 public class OneOf<T1, T2>

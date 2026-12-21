@@ -1,12 +1,28 @@
-# Time-Off Request — Event-Sourced Domain Model
+# Time-Off Request: Event Model
 # A minimal request/approval workflow to demonstrate emlang + xmlang.
 #
-# Slices: Requester creates → Manager assigns to self → Manager decides → State view
-# Roles: requester (the employee), manager (the approver), system (automation)
+# One decision model, Request, with a declared lifecycle:
+#
+#   absent ──SubmitRequest──▶ pending ──AssignReviewer──▶ awaiting_review ──ApproveRequest──▶ approved
+#                                                                │
+#                                                                └────────RejectRequest───▶ rejected
+#
+# Every command says in which positions it is taken (`during:`) and what answers elsewhere
+# (`otherwise:`); every event says which phase it enters (`enters:`); the model says what
+# answers while there is no request (`absent:`). Domain/Decider.cs is written the way a
+# generator would derive it: the guard on the position first, then the body.
+#
+# Props are typed: one annotation in the closed grammar per prop, the phase enum declared once
+# in `types:`. The state element declares two invariants: what must hold of a request after
+# every accepted decision, in the predicate language.
+#
+# Roles: requester (the employee), manager (the approver).
+
+types:
+  RequestPhase: pending | awaiting_review | approved | rejected
 
 slices:
 
-  # Create Request
   ✍️ Create Request:
     steps:
       - a: 🧑‍💼 requester /Form
@@ -16,6 +32,8 @@ slices:
           startDate: DateOnly
           endDate: DateOnly
           reason: string
+        during: absent
+        otherwise: RequestAlreadySubmitted
       - x: InvalidDateRange
       - e: Request / Created
         props:
@@ -24,8 +42,9 @@ slices:
           startDate: DateOnly
           endDate: DateOnly
           reason: string
+          createdBy: Guid
           createdAt: DateTimeOffset
-      - v: State / Request
+        enters: pending
     tests:
       valid request can be created:
         given:
@@ -35,17 +54,16 @@ slices:
             props: { employeeId: emp1, startDate: 2026-10-01, endDate: 2026-10-05, reason: vacation }
         then:
           - e: Request / Created
-            props: { employeeId: emp1, startDate: 2026-10-01, endDate: 2026-10-05 }
+            props: { employeeId: emp1, startDate: 2026-10-01, endDate: 2026-10-05, createdBy: emp1 }
       end date before start date is rejected:
         given:
           - s: Request
         when:
           - c: SubmitRequest
-            props: { startDate: 2026-10-05, endDate: 2026-10-01 }
+            props: { employeeId: emp1, startDate: 2026-10-05, endDate: 2026-10-01 }
         then:
           - x: InvalidDateRange
 
-  # Assign Reviewer
   ✍️ Assign Reviewer:
     steps:
       - a: 🧑‍💼 manager /Pending Requests
@@ -53,106 +71,169 @@ slices:
         props:
           requestId: Guid
           managerId: Guid
-      - x: RequestNotFound
+        during: pending
+        otherwise: RequestNotPending
       - e: Request / ReviewerAssigned
         props:
           requestId: Guid
           managerId: Guid
           assignedAt: DateTimeOffset
-      - v: State / Request
+        enters: awaiting_review
     tests:
       manager can assign themselves:
         given:
           - s: Request
-            props: { status: pending }
-          - e: Request / Created
+            props: { requestId: req1, phase: pending }
         when:
           - c: AssignReviewer
             props: { requestId: req1, managerId: mgr1 }
         then:
           - e: Request / ReviewerAssigned
-            props: { managerId: mgr1 }
+            props: { requestId: req1, managerId: mgr1 }
+      a request that does not exist cannot be assigned:
+        given:
+          - s: Request
+        when:
+          - c: AssignReviewer
+            props: { requestId: unknown, managerId: mgr1 }
+        then:
+          - x: RequestNotFound
 
-  # Decide (Approve/Reject)
-  ✍️ Decide:
+  ✍️ Approve Request:
     steps:
       - a: 🧑‍💼 manager /Assigned Requests
       - c: ApproveRequest
         props:
           requestId: Guid
-      - c: RejectRequest
-        props:
-          requestId: Guid
-          reason: string
-      - x: RequestNotFound
+          managerId: Guid
+        during: awaiting_review
+        otherwise: RequestNotAwaitingReview
       - x: NotAssignedToYou
       - e: Request / Approved
         props:
           requestId: Guid
+          approvedBy: Guid
           approvedAt: DateTimeOffset
-      - e: Request / Rejected
-        props:
-          requestId: Guid
-          reason: string
-          rejectedAt: DateTimeOffset
-      - v: State / Request
+        enters: approved
     tests:
       assigned manager can approve:
         given:
           - s: Request
-            props: { status: awaiting_review, managerId: mgr1 }
+            props: { requestId: req1, phase: awaiting_review, managerId: mgr1 }
         when:
           - c: ApproveRequest
-            props: { requestId: req1 }
+            props: { requestId: req1, managerId: mgr1 }
         then:
           - e: Request / Approved
-      assigned manager can reject:
-        given:
-          - s: Request
-            props: { status: awaiting_review, managerId: mgr1 }
-        when:
-          - c: RejectRequest
-            props: { requestId: req1, reason: coverage needed }
-        then:
-          - e: Request / Rejected
-            props: { reason: coverage needed }
+            props: { requestId: req1, approvedBy: mgr1 }
       unassigned manager cannot decide:
         given:
           - s: Request
-            props: { status: awaiting_review, managerId: mgr1 }
+            props: { requestId: req1, phase: awaiting_review, managerId: mgr1 }
         when:
           - c: ApproveRequest
-            props: { requestId: req1 }
+            props: { requestId: req1, managerId: mgr2 }
         then:
           - x: NotAssignedToYou
+      a pending request cannot be approved yet:
+        given:
+          - s: Request
+            props: { requestId: req1, phase: pending }
+        when:
+          - c: ApproveRequest
+            props: { requestId: req1, managerId: mgr1 }
+        then:
+          - x: RequestNotAwaitingReview
 
-  # View State
-  👀 Request State:
+  ✍️ Reject Request:
     steps:
-      - v: State / Request
+      - a: 🧑‍💼 manager /Assigned Requests
+      - c: RejectRequest
+        props:
+          requestId: Guid
+          managerId: Guid
+          reason: string
+        during: awaiting_review
+        otherwise: RequestNotAwaitingReview
+      - x: NotAssignedToYou
+      - e: Request / Rejected
+        props:
+          requestId: Guid
+          reason: string
+          rejectedBy: Guid
+          rejectedAt: DateTimeOffset
+        enters: rejected
+    tests:
+      assigned manager can reject:
+        given:
+          - s: Request
+            props: { requestId: req1, phase: awaiting_review, managerId: mgr1 }
+        when:
+          - c: RejectRequest
+            props: { requestId: req1, managerId: mgr1, reason: coverage needed }
+        then:
+          - e: Request / Rejected
+            props: { requestId: req1, reason: coverage needed, rejectedBy: mgr1 }
+
+  # The decision model. The screens of time-off.xm.yaml compose it by name (`v: State / Request`).
+  👀 Decision Model:
+    steps:
+      - s: Request
+        absent: RequestNotFound
         props:
           requestId: Guid
           employeeId: Guid
           startDate: DateOnly
           endDate: DateOnly
           reason: string
-          status: RequestStatus (pending|awaiting_review|approved|rejected)
-          managerId: Guid
-          rejectionReason: string
-          createdAt: DateTimeOffset
+          phase: RequestPhase
+          managerId: Guid?              # none until a reviewer is assigned
+          rejectionReason: string?
+          createdAt: DateTimeOffset?
+          approvedAt: DateTimeOffset?
+          rejectedAt: DateTimeOffset?
+        invariants:
+          a request ends no earlier than it starts:
+            holds: startDate <= endDate
+          a request under review or decided has a reviewer:
+            during: [awaiting_review, approved, rejected]
+            holds: managerId is set
     tests:
-      state reflects created event:
+      a submitted request is pending:
         given:
           - e: Request / Created
-            props: { requestId: req1, employeeId: emp1, status: pending }
+            props: { requestId: req1, employeeId: emp1, startDate: 2026-10-01, endDate: 2026-10-05 }
         then:
-          - v: State / Request
-            props: { status: pending }
-      state reflects approval:
+          - s: Request
+            props: { requestId: req1, employeeId: emp1, phase: pending }
+      an assigned request awaits review:
         given:
           - e: Request / Created
+            props: { requestId: req1, employeeId: emp1 }
           - e: Request / ReviewerAssigned
-          - e: Request / Approved
+            props: { requestId: req1, managerId: mgr1 }
         then:
-          - v: State / Request
-            props: { status: approved }
+          - s: Request
+            props: { phase: awaiting_review, managerId: mgr1 }
+      an approved request is final:
+        given:
+          - e: Request / Created
+            props: { requestId: req1, employeeId: emp1 }
+          - e: Request / ReviewerAssigned
+            props: { requestId: req1, managerId: mgr1 }
+          - e: Request / Approved
+            props: { requestId: req1, approvedBy: mgr1 }
+        then:
+          - s: Request
+            props: { phase: approved }
+      a rejected request keeps the reason:
+        given:
+          - e: Request / Created
+            props: { requestId: req1, employeeId: emp1 }
+          - e: Request / ReviewerAssigned
+            props: { requestId: req1, managerId: mgr1 }
+          - e: Request / Rejected
+            props: { requestId: req1, reason: coverage needed, rejectedBy: mgr1 }
+        then:
+          - s: Request
+            props: { phase: rejected, rejectionReason: coverage needed }

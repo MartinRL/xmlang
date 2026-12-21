@@ -8,7 +8,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Xmlang" Version="0.6.0" />
+    <!-- By project, not by package: the sample reads its two specs with the library as it
+         stands in this repository (Xmlang brings Emlang with it). -->
+    <ProjectReference Include="..\..\xmlang\Xmlang\Xmlang.csproj" />
   </ItemGroup>
 
   <ItemGroup>

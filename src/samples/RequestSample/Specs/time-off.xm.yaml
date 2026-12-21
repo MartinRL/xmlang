@@ -3,32 +3,27 @@ model: time-off.em.yaml
 
 personas:
   Requester:
-    role: 🧑‍💼 requester
+    roles: [requester]
     props:
       goal: submit a time-off request and track its status
       device: browser
       context: employee self-service portal
   Manager:
-    role: 🧑‍💼 manager
+    roles: [manager]
     props:
       goal: review requests and approve or reject them
       device: browser
       context: manager decision interface
 
 surfaces:
-  SubmitForm:
-    for: [Requester]
-    compose:
-      - c: SubmitRequest
-        prominence: primary
-
   PendingRequests:
     for: [Manager]
     compose:
       - v: State / Request
         fields:
           primary: [employeeId, startDate, endDate, reason]
-          secondary: [status, createdAt]
+          secondary: [phase, createdAt]
+          on-demand: [requestId, managerId, rejectionReason, approvedAt, rejectedAt]
 
   RequestDetail:
     for: [Manager]
@@ -36,14 +31,14 @@ surfaces:
       - v: State / Request
         fields:
           primary: [employeeId, startDate, endDate, reason]
-          secondary: [status, createdAt]
+          secondary: [phase, createdAt]
+          on-demand: [requestId, managerId, rejectionReason, approvedAt, rejectedAt]
       - c: ApproveRequest
         prominence: primary
         confirm: true
         then: PendingRequests
-      - c: RejectRequest
+      - c: RejectRequest         # no confirm: the reason it asks for is the friction
         prominence: primary
-        confirm: true
         then: PendingRequests
 
   RequestHistory:
@@ -51,22 +46,26 @@ surfaces:
     compose:
       - v: State / Request
         fields:
-          primary: [status, startDate, endDate]
+          primary: [phase, startDate, endDate]
           secondary: [reason, managerId]
-          on-demand: [rejectionReason, createdAt]
+          on-demand: [rejectionReason, createdAt, requestId, employeeId, approvedAt, rejectedAt]
+      - c: SubmitRequest         # rendered to the requester only: the manager's role does not send it
+        prominence: primary
 
 journeys:
   RequestWorkflow:
-    for: [Requester]
+    for: [Requester, Manager]    # a relay: the manager performs the last two steps
     slices:
       - ✍️ Create Request
-      - ✍️ Decide
+      - ✍️ Approve Request
+      - ✍️ Reject Request
 
   ApprovalWorkflow:
     for: [Manager]
     slices:
       - ✍️ Assign Reviewer
-      - ✍️ Decide
+      - ✍️ Approve Request
+      - ✍️ Reject Request
 
 labels:
   en:
@@ -81,14 +80,13 @@ labels:
       startDate: Start Date
       endDate: End Date
       reason: Reason
-      status:
+      phase:
         $self: Status
         $values: { pending: Pending, awaiting_review: Awaiting Review, approved: Approved, rejected: Rejected }
       managerId: Reviewer
       rejectionReason: Reason for Rejection
       createdAt: Submitted On
 
-    SubmitForm: New Request
     PendingRequests: Pending Requests
     RequestDetail: Review Request
     RequestHistory: Request History
